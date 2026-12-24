@@ -1,0 +1,75 @@
+# Every change is built.
+# When the version in src/Nockle.csproj is a new one, the setup from that run is put into a release draft.
+# Nobody sees a draft until it is published by hand; only then does Nockle tell people about it.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.setup.outputs.version }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Make the setup
+        id: setup
+        run: |
+          .\setup.ps1
+          $version = ([xml](Get-Content src\Nockle.csproj)).Project.PropertyGroup.Version
+          if ("$version".Trim() -notmatch '^\d+\.\d+\.\d+$') { throw "The version has to look like 1.2.3, not '$version'." }
+          "version=$("$version".Trim())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding ascii
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup
+          path: Setup files/Nockle-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # to make the draft
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: setup
+      - name: Put it into the draft of this version
+        run: |
+          state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$TAG\") | .isDraft")
+          case "$state" in
+            false) echo "$TAG is out already. Raise the version in src/Nockle.csproj for a new one." ;;
+            true)  gh release upload "$TAG" Nockle-Setup.exe --clobber
+                   gh release edit "$TAG" --target "$GITHUB_SHA" --draft ;;
+            *)     gh release create "$TAG" Nockle-Setup.exe --draft --target "$GITHUB_SHA" --title "Nockle ${TAG#v}" --generate-notes \
+                     --notes "**What's new:** (write it here, then press Publish)" ;;
+          esac

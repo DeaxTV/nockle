@@ -1,0 +1,10 @@
+# Built by build.ps1
+App/
+bin/
+obj/
+# Your notes, shelf and settings
+Data/
+# Made by setup.ps1
+Setup files/
+/Trailer/
+/Public/

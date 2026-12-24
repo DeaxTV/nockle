@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- The Nockle icon: the notch as a small face. icon.ps1 makes Nockle.ico from it. ?256 draws it that many pixels large; the small ones have a bigger face. -->
+<meta charset="utf-8">
+<style>html,body{margin:0;background:transparent}svg{display:block}</style>
+<body></body>
+<script>
+let id = 0, defs = '';
+const uid = () => 'i' + id++;
+/** A gradient from top to bottom, or along (x1, y1, x2, y2) of the shape. */
+const lin = (stops, at = [0, 0, 0, 1]) => { const n = uid(); defs += `<linearGradient id="${n}" x1="${at[0]}" y1="${at[1]}" x2="${at[2]}" y2="${at[3]}">${stops.map((s, i) => { const [c, o = 1, p = i / (stops.length - 1)] = [].concat(s); return `<stop offset="${p}" stop-color="${c}" stop-opacity="${o}"/>` }).join('')}</linearGradient>`; return `url(#${n})` };
+const rad = (stops, cx = .5, cy = .5, r = .5) => { const n = uid(); defs += `<radialGradient id="${n}" cx="${cx}" cy="${cy}" r="${r}">${stops.map((s, i) => { const [c, o = 1, p = i / (stops.length - 1)] = [].concat(s); return `<stop offset="${p}" stop-color="${c}" stop-opacity="${o}"/>` }).join('')}</radialGradient>`; return `url(#${n})` };
+const soft = s => { const n = uid(); defs += `<filter id="${n}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${s}"/></filter>`; return `url(#${n})` };
+const clip = d => { const n = uid(); defs += `<clipPath id="${n}"><path d="${d}" clip-rule="evenodd"/></clipPath>`; return `url(#${n})` };
+// The outline: rounder than a rounded square, without a point where the curve begins.
+const squircle = (c, r, n = 5) => { let d = ''; for (let i = 0; i <= 240; i++) { const a = i / 240 * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a); d += (i ? 'L' : 'M') + (c + r * Math.sign(x) * Math.abs(x) ** (2 / n)).toFixed(2) + ' ' + (c + r * Math.sign(y) * Math.abs(y) ** (2 / n)).toFixed(2) } return d + 'Z' };
+const BOX = squircle(50, 44.5);
+const rr = (x, y, w, h, r) => { r = Math.min(r, w / 2, h / 2); return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z` };
+const line = (d, c, w, o = 1, more = '') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}" ${more}/>`;
+const fill = (d, c, o = 1, more = '') => `<path d="${d}" fill-rule="evenodd" fill="${c}" opacity="${o}" ${more}/>`;
+/** The ground: a deep colour with light falling in from above, and what lies on it. */
+const blob = (x, y, rx, ry, c, o, s) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${c}" opacity="${o}" filter="${soft(s)}"/>`;
+const [size, blank] = location.search.slice(1).split(','), n = +size || 256; // ?1024,blank: without eyes
+// How large the face is, and its eyes.
+const [w, h, eye, tall, apart] = n <= 20 ? [76, 50, 13, 25, 15.5] : n <= 32 ? [72, 46, 11, 22, 14] : n <= 48 ? [66, 41, 9.5, 18.5, 12.5] : [60, 37, 8, 16, 11];
+const x = 50 - w / 2, y = 46.5 - h / 2;
+const face = rr(x, y, w, h, h / 2);
+const s = `<path d="${BOX}" fill="#000" opacity="${n <= 32 ? .3 : .38}" transform="translate(0 1.6)" filter="${soft(1.6)}"/><path d="${BOX}" fill="${lin(['#ffffff', '#e6e9f3'])}"/><g clip-path="${clip(BOX)}">` +
+  blob(20, 86, 34, 22, '#ffb37a', .95, 12) + blob(52, 96, 34, 22, '#ff5f95', .9, 12) + blob(84, 84, 32, 24, '#6a7bff', .95, 12) + blob(84, 60, 16, 16, '#7fd0ff', .7, 10) +
+  fill(face, '#2a1050', .45, `transform="translate(0 5)" filter="${soft(5)}"`) + fill(face, lin(['#2b2d38', '#050609'])) +
+  (n <= 32 ? '' : `<path d="${rr(x + .6, y + .6, w - 1.2, h - 1.2, h / 2 - .6)}" fill="none" stroke="${lin([['#fff', .6], ['#fff', .05, .5], ['#fff', .18]])}" stroke-width="1.2"/>`) +
+  (blank ? [] : [50 - apart, 50 + apart]).map(c => fill(rr(c - eye / 2, 46.5 - tall / 2, eye, tall, eye / 2), lin(['#ffffff', '#dfe6ff']))).join('') +
+  (n <= 48 ? '' : line('M29 34.5C34 31 44 30.5 52 30.5', '#fff', 1.5, .4)) +
+  `<path d="${BOX}" fill="none" stroke="${lin([['#fff', .8], ['#fff', .1, .42], ['#fff', .04, .7], ['#fff', .36]], [.25, 0, .75, 1])}" stroke-width="1.7"/></g>`;
+document.body.innerHTML = `<svg viewBox="0 0 100 100" style="width:${n}px;height:${n}px"><defs>${defs}</defs>${s}</svg>`;
+</script>

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<!-- The Nockle page. Everything it needs lies in this folder; it asks nothing of any other site. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nockle: a notch, a dock and a new Start for Windows</title>
+<meta name="description" content="A notch, a dock, a full-screen Start and a better Alt+Tab for Windows 11. Free and open source.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="media/icon.webp">
+<style>
+:root { --text: #f5f5f7; --quiet: #a1a1a6; --line: rgba(255, 255, 255, .16); --side: clamp(24px, 5vw, 64px); }
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; scroll-behavior: smooth; }
+body { color: var(--text); font: 400 clamp(18px, 1.5vw, 21px)/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+h1, h2 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif; font-weight: 600; letter-spacing: -.03em; line-height: 1.06; text-wrap: balance; }
+h1 { font-size: clamp(56px, 9vw, 120px); }
+h2 { font-size: clamp(42px, 6.4vw, 88px); padding-bottom: .08em; }
+p { color: var(--quiet); text-wrap: balance; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 8px; }
+
+/* The scrollbar: a slim light pill on black, without arrows. */
+::-webkit-scrollbar { width: 14px; background: #000; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb { min-height: 64px; border: 4px solid transparent; border-radius: 7px; background: rgba(255, 255, 255, .24) content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .45); }
+::-webkit-scrollbar-thumb:active { background-color: rgba(255, 255, 255, .65); }
+@supports not selector(::-webkit-scrollbar) { html { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .3) #000; } }
+
+/* The start: the little face, and what it is. */
+header { min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 64px var(--side); }
+.face { position: relative; width: clamp(128px, 15vw, 184px); aspect-ratio: 1; margin-bottom: 32px; }
+.face img { display: block; width: 100%; height: 100%; }
+.face i { position: absolute; width: 8%; height: 16%; top: 38.5%; border-radius: 99px; background: linear-gradient(#fff, #dfe6ff); transition: transform .18s ease-out; }
+.face i:first-of-type { left: 35%; } .face i:last-of-type { left: 57%; }
+.js .face i { animation: blink .28s 1.1s ease-in-out both; }
+@keyframes blink { 50% { scale: 1 .08; } }
+header p { font-size: clamp(21px, 2.3vw, 30px); line-height: 1.35; margin: 20px 0 40px; max-width: 24em; }
+.buttons { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.button { display: inline-flex; align-items: center; min-height: 52px; padding: 0 28px; border-radius: 26px; border: 1px solid transparent; font: inherit; font-weight: 600; text-decoration: none; background: var(--text); color: #000; transition: background .2s; }
+.button:hover { background: #fff; }
+.button.second { background: none; border-color: var(--line); color: var(--text); }
+.button.second:hover { background: rgba(255, 255, 255, .08); }
+.button.soon { background: #1d1d1f; color: var(--quiet); }
+
+/* The film. */
+#film { padding: 0 var(--side); scroll-margin-top: 6vh; }
+.film { position: relative; max-width: 1280px; margin: auto; aspect-ratio: 16 / 9; }
+.film video { display: block; width: 100%; height: 100%; border-radius: 20px; background: #000; }
+.play { position: absolute; inset: 0; margin: auto; width: 92px; height: 92px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 50%; background: rgba(20, 20, 24, .72); backdrop-filter: blur(16px); cursor: pointer; display: none; transition: background .2s; }
+.play:hover { background: rgba(50, 50, 58, .8); }
+.play svg { display: block; width: 34px; margin: auto; transform: translateX(3px); fill: #fff; }
+.js .film:not(.on) .play { display: block; }
+
+/* One thing at a time. */
+section { padding: clamp(110px, 17vh, 200px) var(--side) 0; text-align: center; }
+section > p, .words p { max-width: 30em; margin: 20px auto 0; }
+.words { margin: 0 auto; }
+.clip { position: relative; display: block; max-width: 1180px; margin: clamp(40px, 6vh, 72px) auto 0; overflow: hidden; }
+.clip img, .clip video { display: block; width: 100%; height: auto; }
+.clip video { position: absolute; inset: 0; height: 100%; opacity: 0; transition: opacity .35s; }
+.js .clip.waiting img { opacity: 0; }
+.clip.on video { opacity: 1; }
+.dark { mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(#000 74%, transparent); mask-composite: intersect; }
+.screen { border-radius: 20px; }
+/* What hangs from the top of the screen comes first here, with that edge drawn as a line. */
+.hang .clip { margin: 0 auto clamp(28px, 4vh, 48px); }
+.hang .clip::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 1px; background: linear-gradient(90deg, transparent, var(--line) 25%, var(--line) 75%, transparent); }
+.hang + .hang { padding-top: clamp(80px, 11vh, 130px); }
+.small { font-size: clamp(26px, 3.2vw, 44px); letter-spacing: -.02em; font-weight: 600; color: var(--text); }
+
+/* The colours the words have in the film. */
+.c { background: var(--c); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* Good to know. */
+.know { max-width: 900px; margin: clamp(40px, 6vh, 72px) auto 0; text-align: left; border-top: 1px solid var(--line); }
+.know div { display: grid; grid-template-columns: 11em 1fr; gap: 24px; padding: 24px 0; border-bottom: 1px solid var(--line); }
+.know dt { font-weight: 600; }
+.know dd { margin: 0; color: var(--quiet); text-wrap: pretty; }
+#get .buttons { margin-top: 40px; }
+footer { padding: clamp(110px, 17vh, 200px) var(--side) 56px; text-align: center; }
+footer p { max-width: 46em; margin: 0 auto; font-size: 15px; line-height: 1.6; }
+
+@media (max-width: 640px) {
+  .know div { grid-template-columns: 1fr; gap: 4px; padding: 20px 0; }
+  .film video, .screen { border-radius: 12px; }
+  .play { width: 68px; height: 68px; } .play svg { width: 26px; }
+  /* On a phone the pictures go from edge to edge. */
+  .clip, .hang .clip { margin-left: calc(-1 * var(--side)); margin-right: calc(-1 * var(--side)); }
+  .screen { border-radius: 0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .js .face i { animation: none; } }
+</style>
+<script>
+// Where Nockle can be found once it is public, like "https://github.com/name/nockle". While this is empty, the page says "Coming soon".
+const HOME = "";
+document.documentElement.className = "js";
+</script>
+</head>
+<body>
+
+<header>
+  <div class="face" role="img" aria-label="The Nockle icon: a small face with two eyes"><img src="media/face.webp" alt="" width="512" height="512"><i></i><i></i></div>
+  <h1>Nockle</h1>
+  <p>A notch, a dock and a new Start for your Windows PC. Free.</p>
+  <div class="buttons"><span class="button soon" data-get>Coming soon</span><a class="button second" href="#film">Watch the film</a></div>
+</header>
+
+<main>
+<div id="film"><div class="film">
+  <video src="media/film.mp4" poster="media/film.webp" preload="none" controls playsinline width="1920" height="1080" aria-label="The Nockle film, 35 seconds, with music"></video>
+  <button class="play" aria-label="Play the film, 35 seconds, with music"><svg viewBox="0 0 20 22" aria-hidden="true"><path d="M2.6.4 18.8 9.6a1.6 1.6 0 0 1 0 2.8L2.6 21.6A1.7 1.7 0 0 1 0 20.2V1.8A1.7 1.7 0 0 1 2.6.4z"/></svg></button>
+</div></div>
+
+<section class="hang">
+  <div class="clip dark" data-clip="music"><img src="media/music.webp" width="1440" height="570" loading="lazy" alt="The open notch: a music player with its cover, three AI characters and the weather"></div>
+  <div class="words"><h2>Hit <span class="c" style="--c:linear-gradient(90deg,#ff4f8b,#ffa24f)">play.</span></h2>
+  <p>Music, the weather, a timer and your notes live in a notch at the top of your screen.</p></div>
+</section>
+
+<section class="hang">
+  <div class="clip dark" data-clip="crew"><img src="media/crew.webp" width="1440" height="570" loading="lazy" alt="Claude, ChatGPT and Antigravity as small characters, each with rings that show how much of its limit is used"></div>
+  <div class="words"><h2>Meet your <span class="c" style="--c:linear-gradient(90deg,#e07a55,#35b98a 50%,#5b8cff)">AI crew.</span></h2>
+  <p>See what Claude, ChatGPT and the others are doing, and how much of your limits is used.</p></div>
+</section>
+
+<section class="hang">
+  <div class="clip dark" data-clip="needs"><img src="media/needs.webp" width="1440" height="315" loading="lazy" alt="The closed notch glows yellow and says: Claude needs you"></div>
+  <p class="small">When Claude needs you, you’ll know.</p>
+</section>
+
+<section>
+  <h2>A <span class="c" style="--c:linear-gradient(90deg,#7cc0ff,#a78bff 60%,#e07ae0)">dock</span> that plays along.</h2>
+  <p>Your apps, your downloads, sound, network and the time, all in one place. The taskbar steps aside.</p>
+  <div class="clip dark" data-clip="dock"><img src="media/dock.webp" width="1440" height="345" loading="lazy" alt="The dock: the app under the mouse grows"></div>
+</section>
+
+<section>
+  <h2>Find anything.</h2>
+  <p>Start fills the screen. Just type to find apps, files and settings, or to work out a sum.</p>
+  <div class="clip screen" data-clip="start"><img src="media/start.webp" width="1600" height="900" loading="lazy" alt="Start over the whole screen, with a search for photos"></div>
+</section>
+
+<section>
+  <h2>Toss the rest.</h2>
+  <p>Drag a file onto the bin. Or a whole app: Nockle starts its uninstaller, then shows you what was left behind.</p>
+  <div class="clip dark" data-clip="bin"><img src="media/bin.webp" width="1440" height="810" loading="lazy" alt="A picture is dropped into the Recycle Bin in the dock"></div>
+</section>
+
+<section>
+  <h2>Jump anywhere.</h2>
+  <p>Alt+Tab shows your windows large and live.</p>
+  <div class="clip screen" data-clip="switch"><img src="media/switch.webp" width="1600" height="900" loading="lazy" alt="Six open windows side by side, one of them chosen"></div>
+</section>
+
+<section>
+  <h2>Make it <span class="c" style="--c:linear-gradient(90deg,#8f8bff,#e86ab0 55%,#ffa66b)">glass.</span></h2>
+  <p>It comes in black. One switch turns it into glass.</p>
+  <div class="clip screen" data-clip="glass"><img src="media/glass.webp" width="1600" height="900" loading="lazy" alt="The dock made of glass, with the picture behind it shining through"></div>
+</section>
+
+<section id="get">
+  <h2>Yours, free.</h2>
+  <p>Take all of it or just the notch. When you quit Nockle, your taskbar comes back.</p>
+  <div class="buttons"><span class="button soon" data-get>Coming soon</span></div>
+  <dl class="know">
+    <div><dt>Private</dt><dd>No account, no ads, no tracking. Nockle itself only goes online for two things: the weather in the city you type, and to ask GitHub once a day for a new version. You can switch off both.</dd></div>
+    <div><dt>Open source</dt><dd>Anyone can read the code, change it and share it, under the GPL.</dd></div>
+    <div><dt>What you need</dt><dd>Windows 11, 64-bit. It should run on Windows 10 too, but nobody has tried that yet.</dd></div>
+    <div><dt>Still young</dt><dd>This is version 0.9. So far it has only been used on one PC, so expect a rough edge here and there.</dd></div>
+    <div><dt>A warning first</dt><dd>The setup isn’t signed yet, so Windows will probably warn you before it opens.</dd></div>
+    <div><dt>Found a problem?</dt><dd>Write it down on GitHub, <span data-issues>under Issues</span>. All you need is a free GitHub account.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer><p>The pictures show Nockle itself, with made-up apps, songs and files. Nockle is an independent project. It is not affiliated with, endorsed by or sponsored by Apple, Microsoft, Anthropic, OpenAI or Google. All names and trademarks belong to their owners.</p></footer>
+
+<script>
+if (HOME) for (const old of document.querySelectorAll("[data-get]")) {
+  const get = Object.assign(document.createElement("a"), { className: "button", href: HOME + "/releases/latest", textContent: "Download for Windows" });
+  old.replaceWith(get);
+  if (get.closest("#get")) get.after(Object.assign(document.createElement("a"), { className: "button second", href: HOME, textContent: "See the code" }));
+}
+
+if (HOME) for (const old of document.querySelectorAll("[data-issues]")) old.replaceWith(Object.assign(document.createElement("a"), { href: HOME + "/issues", textContent: old.textContent }));
+
+const film = document.querySelector(".film"), movie = film.querySelector("video");
+movie.controls = false;
+film.querySelector(".play").onclick = () => { film.classList.add("on"); movie.controls = true; movie.play(); movie.focus(); };
+movie.onended = () => { film.classList.remove("on"); movie.controls = false; movie.load(); };
+
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  // Each clip plays once, when it comes into view, and stays on its last picture. A click plays it again.
+  const see = new IntersectionObserver(all => { for (const { target, isIntersecting } of all) if (isIntersecting) { see.unobserve(target); target.start(); } }, { threshold: .55 });
+  const load = new IntersectionObserver(all => { for (const { target, isIntersecting } of all) if (isIntersecting) { load.unobserve(target); target.fetch(); } }, { rootMargin: "120% 0%" });
+  for (const box of document.querySelectorAll("[data-clip]")) {
+    const v = Object.assign(document.createElement("video"), { muted: true, playsInline: true, preload: "none" });
+    v.setAttribute("aria-hidden", "true");
+    box.classList.add("waiting");
+    const still = () => box.classList.remove("waiting");           // if it can't play: the picture
+    box.fetch = () => { v.src = "media/" + box.dataset.clip + ".mp4"; v.preload = "auto"; box.append(v); };
+    box.start = () => { if (!v.src) box.fetch(); v.play().then(() => box.classList.add("on"), still); };
+    v.onerror = still; v.onended = still;
+    box.onclick = () => { v.currentTime = 0; v.play().catch(() => {}); };
+    load.observe(box); see.observe(box);
+  }
+  // The eyes follow the mouse a little.
+  const face = document.querySelector(".face"), eyes = face.querySelectorAll("i");
+  addEventListener("pointermove", e => {
+    if (e.pointerType !== "mouse" || scrollY > innerHeight) return;
+    const r = face.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2, far = Math.hypot(x, y) || 1, go = Math.min(1, far / 260) * r.width;
+    for (const eye of eyes) eye.style.transform = `translate(${x / far * go * .045}px, ${y / far * go * .03}px)`;
+  }, { passive: true });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<div align="center">
+
+<img src="docs/media/readme/icon.webp" width="112" alt="">
+
+# Nockle
+
+**A notch, a dock and a new Start for your Windows PC.**
+
+Free and open source.
+
+<br>
+
+<a href="https://www.youtube.com/watch?v=UbZ1RNuY4vw"><img src="docs/media/readme/trailer.webp" width="100%" alt="The trailer: a notch opens at the top of the screen, a dock plays along at the bottom, Start finds anything"></a>
+
+<sub>35 seconds. Click it to watch with sound on YouTube.</sub>
+
+</div>
+
+<br>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/readme/notch.webp" alt="The open notch with music, three AI apps and the weather">
+<h3>A notch with a job</h3>
+<p>Music, weather, a timer and notes. Drop files on it to keep them at hand.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/readme/crew.webp" alt="Claude, ChatGPT and Antigravity as small characters with their limits">
+<h3>Your AI crew</h3>
+<p>See what Claude, ChatGPT and the others are doing, how much you have used, and who needs you.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/readme/dock.webp" alt="The dock, with the icon under the mouse grown larger">
+<h3>A dock that plays along</h3>
+<p>Your apps, downloads, sound and the time. The taskbar steps aside, and comes back when you quit.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/readme/start.webp" alt="Start searching for pho, with an app, a setting and files below">
+<h3>A Start that finds it</h3>
+<p>Apps, files, settings, even sums. Drag an app onto the bin to uninstall it.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/readme/switch.webp" alt="Six open windows, large and side by side">
+<h3>Alt+Tab, but large</h3>
+<p>All your windows, live and big enough to recognise.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/readme/glass.webp" alt="The dock made of glass, in front of a sunset">
+<h3>Black or glass</h3>
+<p>Pick a look, and switch off every part you don't want.</p>
+</td>
+</tr>
+</table>
+
+<br>
+
+## Get it
+
+There is no download yet. Until then you can [build it yourself](docs/BUILDING.md) with two commands.
+
+For Windows 11, 64-bit. Windows 10 should work too, but nobody has tried it yet. This is version 0.9: still early, and hardly tried on other PCs.
+
+## Private by default
+
+No account, no ads, no tracking. Nockle goes online for two things: the weather in the city you type, and once a day to ask GitHub for a new version. You can switch off both.
+
+## Found a problem, or have an idea?
+
+Write it under [Issues](../../issues). For a problem, say what you did, what happened, and which Windows you have (press the Windows key and type "winver").
+
+<details>
+<summary>What the log can tell, and what to leave out</summary>
+<br>
+
+`nockle.log` often knows more. It is in Nockle's `Data` folder, or in `%LOCALAPPDATA%\Nockle` if you used the setup.
+
+Issues are public, and the log can contain your Windows user name and the names of apps and files. Copy only the lines that matter, and look them over first.
+
+</details>
+
+## More
+
+- [The guide](docs/GUIDE.md): everything Nockle does, and what to do if a Windows update breaks something
+- [Building and changing it](docs/BUILDING.md)
+
+## Licence
+
+Copyright (C) 2026 DeaxTV. Nockle is free software under the [GNU General Public License](LICENSE), version 3 or any later version: use it, change it and share it. If you share a changed version, share its code under the same terms. It comes without any warranty.
+
+Two things are not covered by it: the film and its music, and Microsoft's .NET, which the setup brings along with its own licence.
+
+<sub>Nockle is an independent project. It is not affiliated with, endorsed by or sponsored by Apple, Microsoft, Anthropic, OpenAI or Google. All names and trademarks belong to their owners.</sub>
