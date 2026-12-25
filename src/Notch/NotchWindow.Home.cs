@@ -130,6 +130,7 @@ public partial class NotchWindow
         Show(EditPanel, _editing);
         Show(EditButton, !_editing && _tab == 0 && _widgets.Any(Available));
         Show(DoneButton, _editing);
+        Show(GearButton, !_editing);
         if (_editing)
         {
             Motion.Pop(DoneButton, 0.7);

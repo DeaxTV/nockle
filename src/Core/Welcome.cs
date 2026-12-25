@@ -356,7 +356,7 @@ public sealed class WelcomeView : Grid
         if (parts.Notch) tips.Add(Tip(0xE8B0, "Rest the mouse on the notch to open it"));
         if (parts.Start) tips.Add(Tip(0xE71D, "Press the Windows key for all your apps"));
         if (parts.AltTab && tips.Count < 2) tips.Add(Tip(0xE8A9, "Hold Alt and press Tab to change windows"));
-        tips.Add(parts.Notch ? Tip(0xE713, "Right-click the notch for the settings") : parts.Dock ? Tip(0xE713, "Right-click the dock for the settings") : Tip(0xE713, "Start Nockle again to get to the settings"));
+        tips.Add(parts.Notch ? Tip(0xE713, "The gear in the notch opens the settings") : parts.Dock ? Tip(0xE713, "Right-click the dock for the settings") : Tip(0xE713, "Start Nockle again to get to the settings"));
         if (parts.Dock) tips.Add(Tip(0xE7E8, "Quit Nockle and your taskbar comes back"));
         List<UIElement> more = [new SettingRow("Start with Windows", "power", () => Chosen.StartsUp, on => Chosen.StartsUp = on)];
         // These two change what Windows does or keep what you copy, so nobody gets them without being asked.

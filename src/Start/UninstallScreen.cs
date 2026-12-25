@@ -48,6 +48,13 @@ public sealed class UninstallView : Canvas
 
     Action<List<Left>>? _drop;
     Action _leave = () => { };
+    /// <summary>What the button does, when that isn't the same as leaving.</summary>
+    Action? _press;
+    static void OpenList()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true })?.Dispose(); }
+        catch (Win32Exception ex) { Log.Write("List of apps: " + ex.Message); }
+    }
     bool _showPile;
     /// <summary>Where the mouse went down: on something to drag, or on nothing at all.</summary>
     Point? _down, _nothing;
@@ -124,7 +131,7 @@ public sealed class UninstallView : Canvas
         {
             bool chosen = _onButton && _button.IsMouseOver;
             _onButton = false;
-            if (chosen) { _down = _nothing = null; _leave(); return; }
+            if (chosen) { _down = _nothing = null; (_press ?? _leave)(); return; }
             Release(e.GetPosition(this)); // before letting go of the mouse, which would count as giving up
             if (IsMouseCaptured) ReleaseMouseCapture();
         };
@@ -148,7 +155,7 @@ public sealed class UninstallView : Canvas
         _also.Visibility = also == "" ? Visibility.Collapsed : Visibility.Visible;
         _button.Visibility = button == "" ? Visibility.Hidden : Visibility.Visible;
         Motion.Enter((FrameworkElement)_title.Parent, 0, 14);
-        _drop = null;
+        (_drop, _press) = (null, null);
         Waiting(false);
     }
 
@@ -192,7 +199,13 @@ public sealed class UninstallView : Canvas
     /// <param name="with">Pictures of the apps that go too. They hang on to the icon.</param>
     public void Ask(Removal r, IEnumerable<ImageSource?> with, Action drop, Action leave)
     {
-        if (r.How == How.Refused) { Say($"{_name} can't be uninstalled here", r.Why, "Close", leave, true); Stand(true, false, false, null); return; }
+        if (r.How == How.Refused)
+        {
+            Say($"{_name} can't be uninstalled here", r.Why, "Look in Windows' settings", leave, true);
+            _press = () => { leave(); OpenList(); };
+            Stand(true, false, false, null);
+            return;
+        }
         // Dragging Excel must not surprise you by taking Word along.
         string also = r.Also.Count == 0 ? "" : $"{Names(r.Also)} {(r.Also.Count == 1 ? "goes" : "go")} too.";
         Say($"Uninstall {_name}", r.How switch
@@ -435,6 +448,10 @@ public sealed class UninstallScreen : FullScreen
     readonly Func<Point?> _dockBin;
     bool _done;
     int[] _programs = [];
+    /// <summary>What was open before its uninstaller started. Null while none runs.</summary>
+    HashSet<IntPtr>? _before;
+    /// <summary>Windows that came since then. Some uninstallers leave the question to a program that was already running, as Steam does.</summary>
+    List<IntPtr> _asked = [];
     bool _asking = true, _focused, _leaving;
     static UninstallScreen? _open;
 
@@ -477,6 +494,11 @@ public sealed class UninstallScreen : FullScreen
         else if (!_focused && _since.ElapsedMilliseconds < 1200) { Panels.Press(0xE8); Focus_(); } // refused to whoever didn't cause the last key press: this key means nothing
         else if (_asking && now != 0 && !Native.IsOurs(now)) Leave(); // you went somewhere else before deciding
         if (_programs.Length > 0 && Native.LowestBelow(Handle, _programs) is var hidden and not 0) Native.PutBehind(Handle, hidden);
+        if (_before != null)
+        {
+            _asked = [.. Native.Others().Where(w => !_before.Contains(w))];
+            if (_asked.FindLast(w => Native.IsBelow(w, Handle)) is var under and not 0) Native.PutBehind(Handle, under);
+        }
     }
 
     void Leave() => Leave(0);
@@ -493,7 +515,7 @@ public sealed class UninstallScreen : FullScreen
     /// <summary>In front again, also when the uninstaller had the screen or you had hidden this.</summary>
     void Return()
     {
-        _programs = [];
+        (_programs, _before) = ([], null);
         if (!IsVisible) { Show(); FadeIn(); }
         Panels.Press(0xE8);
         Focus_();
@@ -522,7 +544,9 @@ public sealed class UninstallScreen : FullScreen
             bool own = plan.How is How.Own or How.Beside;
             _view.Busy(own, Hide);
             StartView.AllowFront();
-            bool done = await Uninstaller.Run(plan, _stop.Token, p => _programs = p);
+            if (own) _before = [.. Native.Others()];
+            bool done = await Uninstaller.Run(plan, _stop.Token, p => { _programs = p; return _asked.Count > 0; });
+            if (!done && !IsVisible) { Close(); return; } // you had hidden this, and nothing came of it
             if (!done)
             {
                 var left = plan.Folder == "" ? [] : await Uninstaller.Leftovers(plan, _apps);

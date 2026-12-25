@@ -168,7 +168,9 @@ public sealed record SwitchItem(string Title, Task<ImageSource?> Icon, Size Size
 /// <summary>All windows as large as they fit, with a light frame that glides to the chosen one.</summary>
 public sealed class SwitchView : Canvas
 {
-    const double Side = 64, Above = 72, Below = 56, Gap = 16, Most = 400, Least = 44;
+    const double Side = 64, Above = 72, Below = 56, Gap = 16, Least = 44;
+    /// <summary>How high a picture may get on a screen this high: a larger part of a small screen than of a large one.</summary>
+    static double Most(double h) => Math.Round(150 + h * 0.12);
     readonly Border _mark = new() { CornerRadius = new(18), Background = StartTile.Tint(0x30), BorderBrush = StartTile.Tint(0xB0), BorderThickness = new(2), IsHitTestVisible = false };
     readonly Canvas _stage = new();
     List<Rect> _where = [];
@@ -194,7 +196,7 @@ public sealed class SwitchView : Canvas
     public static List<(Rect Tile, Rect Picture)> Fit(IReadOnlyList<Size> windows, double w, double h)
     {
         double wide = w - 2 * Side, high = h - Above - Below;
-        double tall = Most;
+        double tall = Most(h);
         while (tall > Least && (Rows(tall, wide) is not { } r || r.Count * Tile(tall) + (r.Count - 1) * Gap > high)) tall -= 4;
         double[] each = [.. windows.Select(s => Wide(s, tall) + 2 * SwitchTile.Pad)];
         int count = Rows(tall, wide)?.Count ?? 1;

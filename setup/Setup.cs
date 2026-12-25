@@ -186,14 +186,23 @@ namespace NockleSetup
             EventWaitHandle leave;
             bool was = EventWaitHandle.TryOpenExisting("NockleApp.Quit", out leave);
             if (was) using (leave) leave.Set();
+            bool ended = false;
             for (var since = Stopwatch.StartNew(); ; Thread.Sleep(100))
             {
                 Mutex one;
                 bool up = Mutex.TryOpenExisting("NockleApp.SingleInstance", out one);
                 if (up) one.Dispose();
                 if (!up && !Process.GetProcessesByName("Nockle").Any(Ours)) return was;
-                if (since.ElapsedMilliseconds > 12000) throw new Trouble("Nockle is still running. Right-click it, choose \"Quit Nockle\", then try again.");
+                if (!ended && since.ElapsedMilliseconds > 9000) { ended = true; End(); }
+                if (since.ElapsedMilliseconds > 18000) throw new Trouble("Nockle is still running. Right-click it, choose \"Quit Nockle\", then try again.");
             }
+        }
+        /// <summary>It doesn't answer. Only the one that was started first: the other is its guard, which then puts the taskbar back and leaves by itself.</summary>
+        static void End()
+        {
+            var first = Process.GetProcessesByName("Nockle").Where(p => { try { return p.MainModule.FileName.StartsWith(Folder + "\\", StringComparison.OrdinalIgnoreCase); } catch (Win32Exception) { return false; } catch (InvalidOperationException) { return false; } }).OrderBy(p => p.StartTime).FirstOrDefault();
+            if (first == null) return;
+            try { first.Kill(); } catch (Win32Exception) { } catch (InvalidOperationException) { }
         }
         static bool Ours(Process p)
         {
@@ -235,7 +244,7 @@ namespace NockleSetup
         readonly StackPanel _page = new StackPanel();
         readonly Border _card;
         Parts _parts; // null when there is nothing to pick
-        bool _busy;
+        bool _busy, _leaving;
 
         static Brush White(byte a) { var b = new SolidColorBrush(Color.FromArgb(a, 255, 255, 255)); b.Freeze(); return b; }
 
@@ -245,6 +254,7 @@ namespace NockleSetup
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.CanMinimize;
             AllowsTransparency = true;
+            Topmost = true; // see Front
             Background = Brushes.Transparent;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             // The window is as large as the card ever gets, and what is around the card lets clicks through.
@@ -271,13 +281,63 @@ namespace NockleSetup
             MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
             KeyDown += (s, e) => { if (e.Key == Key.Escape) Leave(); };
             Closing += (s, e) => e.Cancel = _busy; // in the middle of it, there is nothing to go back to
-            Loaded += (s, e) => { Opacity = 0; BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(220))); Activate(); };
+            Loaded += (s, e) =>
+            {
+                Opacity = 0;
+                BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(220)));
+                Later(700, () => { if (_leaving) return; Opacity = 1; BeginAnimation(OpacityProperty, null); }); // seen even if the animation never ran
+                Front();
+            };
             if (remove) AskRemove(); else AskInstall();
         }
+
+        static void Later(int ms, Action what)
+        {
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            t.Tick += (s, e) => { t.Stop(); what(); };
+            t.Start();
+        }
+
+        /// <summary>
+        /// Windows often refuses the front to a program that was started from a browser or from its settings, and then the window
+        /// opens behind the others. Being above all of them is allowed, if it is so from the beginning. It also comes back from a screen that is gone.
+        /// </summary>
+        public void Front()
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            RECT r;
+            if (GetWindowRect(h, out r))
+            {
+                int w = r.Right - r.Left, high = r.Bottom - r.Top, x = r.Left + w / 2, y = r.Top + high / 2;
+                if (MonitorFromPoint(new POINT { X = x, Y = y }, 0) == IntPtr.Zero)
+                    SetWindowPos(h, IntPtr.Zero, (GetSystemMetrics(0) - w) / 2, (GetSystemMetrics(1) - high) / 2, 0, 0, 0x15); // the main screen; NOSIZE, NOZORDER, NOACTIVATE
+            }
+            Topmost = true;
+            Activate();
+            Later(1500, Down);
+        }
+
+        /// <summary>An ordinary window again, but only once it has the focus. Without it, it would fall behind the one in front.</summary>
+        void Down()
+        {
+            if (!IsVisible) return;
+            if (GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(this).Handle) Topmost = false;
+            else Later(500, Down);
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        struct RECT { public int Left, Top, Right, Bottom; }
+        struct POINT { public int X, Y; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p, uint otherwise);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int high, uint how);
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int what);
 
         void Leave()
         {
             if (_busy) return;
+            _leaving = true;
             var a = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180));
             a.Completed += (s, e) => Close();
             BeginAnimation(OpacityProperty, a);
@@ -423,24 +483,43 @@ namespace NockleSetup
         public static int Main(string[] a)
         {
             bool remove = a.Contains("--remove"), quiet = a.Contains("--quiet");
+            try { return Go(remove, quiet); }
+            catch (Exception e)
+            {
+                Trace(e);
+                if (!quiet) Tell("That didn't work. Windows says: " + e.Message, false);
+                return 1;
+            }
+        }
+
+        static int Go(bool remove, bool quiet)
+        {
             string self = Assembly.GetExecutingAssembly().Location;
             if (remove && self.StartsWith(Work.Folder + "\\", StringComparison.OrdinalIgnoreCase))
             {
                 // It can't delete itself, so a copy outside does the work.
                 string copy = Path.Combine(Path.GetTempPath(), "Nockle-remove-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe");
                 File.Copy(self, copy);
-                using (var p = Process.Start(new ProcessStartInfo(copy, "--remove" + (quiet ? " --quiet" : "")) { UseShellExecute = false }))
-                {
-                    if (!quiet) return 0;
-                }
+                AllowSetForegroundWindow(-1);
+                using (Process.Start(new ProcessStartInfo(copy, "--remove" + (quiet ? " --quiet" : "")) { UseShellExecute = false })) { }
                 return 0;
             }
             int code = 0;
-            // Another one may just be closing.
             using (var one = new Mutex(false, "NockleSetup.SingleInstance"))
             {
-                try { if (!one.WaitOne(quiet ? 10000 : 1500)) return 3; } catch (AbandonedMutexException) { }
-                if (quiet)
+                bool mine = false;
+                for (int i = 0; !mine; i++)
+                {
+                    // Another one may just be closing.
+                    try { mine = one.WaitOne(quiet ? 10000 : 1500); } catch (AbandonedMutexException) { mine = true; }
+                    if (mine) break;
+                    if (quiet) { code = 3; break; }
+                    // The one that is open comes to the front. If it doesn't answer, it is stuck, and there is no other way to get rid of it.
+                    if (Call()) break;
+                    if (i > 0 || !Tell("Another Nockle setup is open, but it doesn't answer. Close it and go on?", true)) { code = 3; break; }
+                    EndOthers();
+                }
+                if (mine && quiet)
                 {
                     try
                     {
@@ -450,17 +529,61 @@ namespace NockleSetup
                     }
                     catch (Exception e) { code = 1; Trace(e); }
                 }
-                else
+                else if (mine)
                 {
+                    // Drawn without the graphics card: it is one small card, and it has to be seen on every PC.
+                    RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
                     var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
                     app.DispatcherUnhandledException += (s, e) => Trace(e.Exception);
-                    app.Run(new Card(remove));
+                    var card = new Card(remove);
+                    using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignal))
+                    using (var here = new EventWaitHandle(false, EventResetMode.AutoReset, HereSignal))
+                    {
+                        var wait = ThreadPool.RegisterWaitForSingleObject(show, (s, late) => card.Dispatcher.BeginInvoke(new Action(() => { card.Front(); here.Set(); })), null, -1, false);
+                        app.Run(card);
+                        wait.Unregister(null);
+                    }
                 }
+                if (mine) one.ReleaseMutex();
             }
             if (Path.GetFileName(self).StartsWith("Nockle-remove-")) // the copy goes too, a moment after it has ended
                 using (Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 3 127.0.0.1 >nul & del \"" + self + "\"") { UseShellExecute = false, CreateNoWindow = true })) { }
             return code;
         }
+
+        const string ShowSignal = "NockleSetup.Show", HereSignal = "NockleSetup.Here";
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int id);
+
+        /// <summary>Asks the one that is already open to show itself. False if nothing comes back.</summary>
+        static bool Call()
+        {
+            EventWaitHandle show, here;
+            if (!EventWaitHandle.TryOpenExisting(ShowSignal, out show)) return false;
+            using (show)
+            {
+                if (!EventWaitHandle.TryOpenExisting(HereSignal, out here)) return false;
+                using (here)
+                {
+                    AllowSetForegroundWindow(-1);
+                    show.Set();
+                    return here.WaitOne(3000);
+                }
+            }
+        }
+
+        static void EndOthers()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            foreach (var p in Process.GetProcesses())
+                using (p)
+                    try { if (p.Id != me && p.MainModule.FileVersionInfo.FileDescription == "Nockle Setup") { p.Kill(); p.WaitForExit(3000); } }
+                    catch (Win32Exception) { }
+                    catch (InvalidOperationException) { } // it just ended
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(IntPtr owner, string text, string title, uint how);
+        /// <summary>In front of everything. True for "Yes".</summary>
+        static bool Tell(string text, bool ask) { return MessageBoxW(IntPtr.Zero, text, "Nockle Setup", (ask ? 4u : 0u) | 0x50000) == 6; } // YESNO; TOPMOST, SETFOREGROUND
 
         static void Trace(Exception e)
         {

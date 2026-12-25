@@ -122,9 +122,30 @@ public sealed class RemovalPlan(IReadOnlyList<string> roots, IReadOnlyList<Insta
             return end < 0 ? ("", "") : (command[1..end], command[(end + 1)..].Trim());
         }
         var ends = Regex.Matches(command, @"\.exe(?=\s|$)", RegexOptions.IgnoreCase).Select(m => m.Index + 4).ToList();
-        if (ends.Count == 0) return ("", "");
+        // "winget uninstall ..." and "MsiExec /X{...}"
+        if (ends.Count == 0) return command.Split(' ', 2) is [var word, var rest] && Named(word + ".exe") is { Length: > 0 } full ? (full, rest.Trim()) : ("", "");
         int at = ends.FirstOrDefault(e => File.Exists(command[..e]), ends[0]);
-        return (command[..at], command[at..].Trim());
+        return (Named(command[..at]) is { Length: > 0 } known ? known : command[..at], command[at..].Trim());
+    }
+
+    /// <summary>Where a program is that is only called by its name, or "". Only Windows' own places count.</summary>
+    static string Named(string file)
+    {
+        if (!Regex.IsMatch(file, @"^[\w.\-]+$")) return "";
+        foreach (string dir in new[] { Environment.SystemDirectory, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps") })
+            if (File.Exists(Path.Combine(dir, file))) return Path.Combine(dir, file);
+        return "";
+    }
+
+    /// <summary>
+    /// A program's folder on any drive, to find its uninstaller. Not a place where all kinds of things lie side by side, such as Downloads.
+    /// What may be thrown away is up to <see cref="Safe"/> alone.
+    /// </summary>
+    bool IsHome(string dir)
+    {
+        string you = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), up = Path.GetDirectoryName(dir) ?? "";
+        return up != "" && !Same(dir, you) && !Same(up, you) && !Same(dir, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)) && !Same(dir, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+            && !Shared.Contains(Path.GetFileName(dir)) && !dir.Contains(@"\Package Cache\", StringComparison.OrdinalIgnoreCase) && !roots.Any(r => Same(r, dir) || Inside(r, dir)) && !Inside(dir + "\\", Environment.GetFolderPath(Environment.SpecialFolder.Windows));
     }
 
     Installed? Find(AppInfo a)
@@ -135,8 +156,7 @@ public sealed class RemovalPlan(IReadOnlyList<string> roots, IReadOnlyList<Insta
         string t = a.Target;
         // An entry that says where it lives counts for nothing else, or everything installed by Steam would look like Steam.
         IEnumerable<string> Homes(Installed e) => Clean(e.Location) is { Length: > 0 } l ? [l] : new[] { Clean(e.Icon), Clean(Split(e.Command).File) }.Where(f => f != "").Select(f => Path.GetDirectoryName(f) ?? "");
-        bool Own(string dir) => roots.Any(r => Inside(dir, r)) && !Shared.Contains(Path.GetFileName(dir)) && !dir.Contains(@"\Package Cache\", StringComparison.OrdinalIgnoreCase);
-        var near = installed.SelectMany(e => Homes(e).Where(d => Own(d) && Inside(t, d)).Select(d => (Entry: e, d.Length))).OrderByDescending(x => x.Length).Select(x => x.Entry).FirstOrDefault();
+        var near = installed.SelectMany(e => Homes(e).Where(d => IsHome(d) && Inside(t, d)).Select(d => (Entry: e, d.Length))).OrderByDescending(x => x.Length).Select(x => x.Entry).FirstOrDefault();
         return near;
     }
 
@@ -174,11 +194,11 @@ public sealed class RemovalPlan(IReadOnlyList<string> roots, IReadOnlyList<Insta
             if (File.Exists(file)) return new(a, How.Own, file, args, folder, entry, also);
         }
         // Not in Windows' list, but it may have brought an uninstaller along.
-        foreach (string dir in new[] { Path.GetDirectoryName(a.Target) ?? "", home }.Where(d => d != "" && roots.Any(r => Inside(d, r)) && !Shared.Contains(Path.GetFileName(d))).Distinct())
+        foreach (string dir in new[] { Path.GetDirectoryName(a.Target) ?? "", home }.Where(d => d != "" && IsHome(d)).Distinct())
             if (Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*.exe").Where(f => Regex.IsMatch(Path.GetFileName(f), @"^(unins\d+|uninst|uninstall.*)\.exe$", RegexOptions.IgnoreCase)).ToList() is [var only])
                 return new(a, How.Beside, only, "", folder, entry, also);
         if (folder != "") return new(a, How.Folder, "", "", folder, entry, also);
-        return No(home == "" ? "Windows doesn't say how it was installed." : "It has no uninstaller, and its folder is shared with other programs.");
+        return No(home == "" ? "Windows doesn't say how it was installed." : "I couldn't find an uninstaller for it.");
     }
 
     // ---------- what is left ----------
@@ -316,8 +336,8 @@ public static class Uninstaller
     };
 
     /// <summary>Starts its uninstaller and waits. False if it stopped and the app is still there.</summary>
-    /// <param name="programs">Told which programs belong to it, so that their windows can stay in front.</param>
-    public static async Task<bool> Run(Removal r, CancellationToken stop, Action<int[]>? programs = null)
+    /// <param name="programs">Told which programs belong to it, so that their windows can stay in front. Says whether something else still asks, which counts for ten minutes.</param>
+    public static async Task<bool> Run(Removal r, CancellationToken stop, Func<int[], bool>? programs = null)
     {
         try
         {
@@ -339,13 +359,14 @@ public static class Uninstaller
             // Most uninstallers copy themselves elsewhere, start that copy and stop, so everything they start counts too.
             var family = new HashSet<int>();
             if (p != null) family.Add(p.Id);
+            var since = Stopwatch.StartNew();
             for (int calm = 0, n = 0; calm < 12; n++)
             {
-                programs?.Invoke([.. family]);
+                bool asks = programs?.Invoke([.. family]) == true && since.Elapsed.TotalMinutes < 10;
                 await Task.Delay(n < 20 ? 200 : 400, stop);
                 if (n < 20 && n % 2 == 0) { await Task.Run(() => AnyAlive(family)); continue; }
                 if (await Task.Run(() => Gone(r))) { await Task.Delay(1500, stop); return true; }
-                calm = await Task.Run(() => AnyAlive(family)) ? 0 : calm + 1;
+                calm = await Task.Run(() => AnyAlive(family)) || asks ? 0 : calm + 1;
             }
             return false;
         }

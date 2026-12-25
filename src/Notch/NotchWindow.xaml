@@ -71,17 +71,18 @@
         </Grid>
         <Grid HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,34,0">
           <StackPanel x:Name="Clock" Orientation="Horizontal" HorizontalAlignment="Right">
-            <TextBlock x:Name="BatteryIcon" FontFamily="{StaticResource Icons}" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource Dim}"/>
-            <TextBlock x:Name="BatteryText" Margin="6,0,14,0" Foreground="{DynamicResource Dim}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="BatteryIcon" FontFamily="{StaticResource Icons}" FontSize="16" Margin="0,0,14,0" VerticalAlignment="Center" Foreground="{DynamicResource Dim}"/>
+            <TextBlock x:Name="BatteryText" Margin="-8,0,14,0" Foreground="{DynamicResource Dim}" VerticalAlignment="Center"/>
             <TextBlock x:Name="ClockText" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <Button x:Name="EditButton" Style="{StaticResource Round}" Content="&#xE70F;" FontSize="13" Width="28" Height="28" Margin="8,0,-6,0" Click="ToggleEdit" ToolTip="Choose what is on Home"/>
+            <Button x:Name="EditButton" Style="{StaticResource Round}" Content="&#xE70F;" FontSize="13" Width="28" Height="28" Margin="8,0,-4,0" Click="ToggleEdit" ToolTip="Choose what is on Home"/>
             <Button x:Name="DoneButton" Style="{StaticResource Capsule}" Margin="8,0,-6,0" Click="ToggleEdit" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal">
                 <Path Data="M0,4.5 L3.6,8 L10.5,0.6" Stroke="{DynamicResource OnStrong}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,1,8,0"/>
                 <TextBlock Text="Done" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,0,1"/>
               </StackPanel>
             </Button>
-            <Button x:Name="ClearButton" Style="{StaticResource Round}" Content="&#xE74D;" FontSize="13" Width="28" Height="28" Margin="8,0,-6,0" Click="ForgetCopies" ToolTip="Forget all of these" Visibility="Collapsed"/>
+            <Button x:Name="ClearButton" Style="{StaticResource Round}" Content="&#xE74D;" FontSize="13" Width="28" Height="28" Margin="8,0,-4,0" Click="ForgetCopies" ToolTip="Forget all of these" Visibility="Collapsed"/>
+            <Button x:Name="GearButton" Style="{StaticResource Round}" Content="&#xE713;" FontSize="14" Width="28" Height="28" Margin="8,0,-6,0" Click="OpenSettings" ToolTip="Settings"/>
           </StackPanel>
           <TextBlock x:Name="Status" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0" IsHitTestVisible="False"/>
         </Grid>

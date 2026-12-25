@@ -128,12 +128,12 @@ sealed unsafe partial class GlassEye
         return _area;
     }
 
-    /// <summary>A picture without anything in it. It only counts once it stays like that: a black window is black for longer than a moment.</summary>
+    /// <summary>A picture without anything in it. It only counts once it stays like that for a while: with a busy graphics card, such as during a game, Windows goes on answering with black for some time.</summary>
     bool OnlyBlack()
     {
         if (MemoryMarshal.Cast<byte, uint>(_now.AsSpan()).IndexOfAnyExcept(0u, 0xFF000000u) >= 0) { _black.Reset(); return false; }
         _black.Start();
-        return _black.ElapsedMilliseconds < 150;
+        return _black.ElapsedMilliseconds < 1000;
     }
 
     /// <summary>True when it looks different from the last time.</summary>

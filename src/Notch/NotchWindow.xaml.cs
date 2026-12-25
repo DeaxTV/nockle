@@ -368,14 +368,22 @@ public partial class NotchWindow : Window
     }
 
     /// <summary>
-    /// Date and time beside the tabs. Where there is no room for all of it, the day of the week goes first, then the date.
+    /// Date and time beside the tabs. Where there is no room for all of it, the number at the battery goes first (its icon says it
+    /// too, and a low one stays), then the day of the week, then the date.
     /// The longest time of the day decides, so that nothing comes and goes in between.
     /// </summary>
     void SayClock(DateTime at, Settings s, System.Globalization.CultureInfo c)
     {
         string Say(string date, DateTime time) => $"{date}   {Local.Time(time, s, c, true)}".Trim();
         string whole = Local.Date(at, s, c), bare = Local.Date(at, new() { DateOrder = s.DateOrder, Weekday = false }, c);
-        string date = (s.ShowDate ? new[] { whole, bare } : []).FirstOrDefault(d => Fits(Say(d, at.Date.Add(new(22, 58, 58)))), "");
+        bool low = _percent <= 20;
+        bool Has(string d, bool number)
+        {
+            Show(BatteryText, number && BatteryIcon.Visibility == Visibility.Visible);
+            return Fits(Say(d, at.Date.Add(new(22, 58, 58))));
+        }
+        string date = (s.ShowDate ? new[] { whole, bare } : []).FirstOrDefault(d => Has(d, true) || !low && Has(d, false), "");
+        if (date == "") Has("", true);
         ClockText.Text = Say(date, at);
     }
 
@@ -390,8 +398,11 @@ public partial class NotchWindow : Window
         return TabBar.DesiredSize.Width + Clock.DesiredSize.Width + 8 + 34 <= OpenPanel.Width;
     }
 
+    int _percent = 100;
     void ShowBattery(int percent, bool plugged)
     {
+        _percent = percent;
+        BatteryIcon.ToolTip = percent + "%";
         var p = (Percent: percent, Plugged: plugged);
         int step = p.Percent / 10;
         // Segoe Fluent Icons: ten filling steps, then the full one, in a plain and a charging set.
@@ -413,10 +424,12 @@ public partial class NotchWindow : Window
 
     // ---------- right-click menu ----------
 
+    void OpenSettings(object s, RoutedEventArgs e) { Close_(); SettingsScreen.Open(_settings); }
+
     void BuildMenu()
     {
         var settings = new MenuItem { Header = "Settings" };
-        settings.Click += (_, _) => { Close_(); SettingsScreen.Open(_settings); };
+        settings.Click += OpenSettings;
         var quit = new MenuItem { Header = "Quit Nockle" };
         quit.Click += (_, _) => Quit();
         var menu = new ContextMenu { Items = { settings, quit } };

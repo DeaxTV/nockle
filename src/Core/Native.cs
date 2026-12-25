@@ -94,6 +94,23 @@ public static class Native
         return found;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr parent);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
+    /// <summary>All windows of other programs that can be seen, or could if nothing were in front of them. The front one comes first.</summary>
+    public static List<IntPtr> Others()
+    {
+        var found = new List<IntPtr>();
+        for (IntPtr w = GetTopWindow(0); w != 0 && found.Count < 500; w = GetWindow(w, 2))
+            if (IsWindowVisible(w) && !IsOurs(w) && GetWindowRect(w, out var r) && r.R - r.L > 60 && r.B - r.T > 40 && !(DwmGetWindowAttribute(w, 14, out int hidden, 4) == 0 && hidden != 0)) found.Add(w);
+        return found;
+    }
+    /// <summary>Whether the first one is further down than the second.</summary>
+    public static bool IsBelow(IntPtr h, IntPtr other)
+    {
+        for (IntPtr w = GetWindow(other, 2); w != 0; w = GetWindow(w, 2)) if (w == h) return true;
+        return false;
+    }
+
     public static bool IsOurs(IntPtr h) { GetWindowThreadProcessId(h, out int pid); return pid == Environment.ProcessId; }
 
     /// <summary>Something of ours lies over the whole screen for a moment, and nothing may come up through it.</summary>
