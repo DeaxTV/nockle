@@ -239,6 +239,8 @@ public sealed class Settings
     public bool DockHides { get; set; } = true;
     /// <summary>The Windows key opens our Start.</summary>
     public bool WinKey { get; set; } = true;
+    /// <summary>A button on Windows' own taskbar that opens our Start. Only there without the dock, which hides that taskbar.</summary>
+    public bool StartButton { get; set; }
     /// <summary>Alt+Tab shows our own screen.</summary>
     public bool AltTab { get; set; } = true;
     /// <summary>Show on each icon in the dock how much is new.</summary>
@@ -297,6 +299,11 @@ public sealed class Settings
     public Dictionary<string, double> Opened { get; set; } = [];
     /// <summary>Apps you moved into the "Other" folder of Start (true) or out of it (false).</summary>
     public Dictionary<string, bool> Other { get; set; } = [];
+    /// <summary>Your own folders in Start.</summary>
+    public List<StartFolder> Folders { get; set; } = [];
+    /// <summary>Start in the order you gave it, instead of the most used first. Both are kept, so that you can go back and forth.</summary>
+    public bool OwnOrder { get; set; }
+    public List<string> StartOrder { get; set; } = [];
     /// <summary>How the taskbar was set before the dock hid it. Null when there is nothing to put back.</summary>
     public int? TaskbarBefore { get; set; }
     /// <summary>Your own names for accounts.</summary>
@@ -332,6 +339,14 @@ public sealed class Settings
     {
         var fresh = new Settings();
         foreach (var p in typeof(Settings).GetProperties()) if (p.CanWrite && p.GetValue(this) == null && p.GetValue(fresh) is { } usual) p.SetValue(this, usual);
+        Folders.RemoveAll(f => f?.Apps is not { Count: > 0 });
+        var known = new HashSet<string>();
+        foreach (var f in Folders)
+        {
+            f.Name ??= "Folder";
+            if (f.Id is not { Length: > 0 } || !known.Add(f.Id)) known.Add(f.Id = new StartFolder().Id);
+        }
+        StartOrder.RemoveAll(k => k == null);
         (Look, AtDark) = (Outfit.Of(Look).Id, Outfit.Of(AtDark).Id);
         if (IconPaint.All.All(i => i.Id != IconStyle)) IconStyle = fresh.IconStyle;
         if (Motion.All.All(m => m.Id != Moves)) Moves = fresh.Moves;

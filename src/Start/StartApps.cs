@@ -124,9 +124,21 @@ public static class AppIcons
 {
     static readonly ConcurrentDictionary<string, Task<ImageSource?>> _all = new(StringComparer.OrdinalIgnoreCase);
     static readonly BlockingCollection<(string Id, TaskCompletionSource<ImageSource?> Done)> _asked = [];
-    static AppIcons()
+    static int _busy;
+    /// <summary>All icons of a PC take one thread several seconds. So a few share the work, and are gone when there is none.</summary>
+    const int Most = 4;
+
+    static void Help()
     {
-        var t = new Thread(() => { foreach (var (id, done) in _asked.GetConsumingEnumerable()) try { done.SetResult(Icons.ForApp(id)); } catch (Exception ex) { Log.Write($"Icon of {id}: {ex.Message}"); done.SetResult(null); } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+        if (Interlocked.Increment(ref _busy) > Most) { Interlocked.Decrement(ref _busy); return; }
+        var t = new Thread(() =>
+        {
+            while (_asked.TryTake(out var next, 3000))
+                try { next.Done.SetResult(Icons.ForApp(next.Id)); }
+                catch (Exception ex) { Log.Write($"Icon of {next.Id}: {ex.Message}"); next.Done.TrySetResult(null); }
+            Interlocked.Decrement(ref _busy);
+            if (_asked.Count > 0) Help(); // it came in just now
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
     }
@@ -149,6 +161,7 @@ public static class AppIcons
     {
         var done = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
         _asked.Add((id, done));
+        Help();
         return done.Task;
     });
 }

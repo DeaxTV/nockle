@@ -68,5 +68,7 @@ show([
   () => tile('#c07bff', '#7a35ea', pane('M28 36.500h7.200a10.300 10.300 0 1 1 17.600 0H60a7 7 0 0 1 7 7v7.200a10.300 10.300 0 1 1 0 17.600V75.500a7 7 0 0 1-7 7H28a7 7 0 0 1-7-7v-32a7 7 0 0 1 7-7z', { b: .76, turn: 'translate(-1.500 -2)' })),
   // local: a calendar with one day marked
   () => tile('#36d9cf', '#0793a8', pane(rr(21, 26, 58, 54, 11), { b: .82 }) + [37, 63].map(x => pane(rr(x - 3.500, 17, 7, 17, 3.500), { b: .92, shade: .12 })).join('') + [[36, 48], [50, 48], [64, 48], [36, 64], [50, 64]].map(([x, y]) => fill(ci(x, y, 4), '#8fcfd6')).join('') + fill(ci(64, 64, 7.500), '#ff5a4d')),
+  // launcher: nine squares
+  () => tile('#5b6b8f', '#26304a', ['#ff6a62', '#ffa63d', '#ffd84f', '#4fe07a', '#3fd3ca', '#55a8ff', '#8f82ff', '#cf70f5', '#ff74b0'].map((c, i) => fill(rr(22 + i % 3 * 20.500, 22 + Math.floor(i / 3) * 20.500, 15, 15, 5), c)).join('')),
 ]);
 </script>

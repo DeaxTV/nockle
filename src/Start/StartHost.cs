@@ -15,6 +15,7 @@ public sealed class StartHost
     OpenWindows? _open;
     StartScreen? _start;
     bool _warm;
+    StartButton? _button;
 
     /// <summary>While there is one. It stays above Start.</summary>
     public DockWindow? Dock { get; set; }
@@ -27,10 +28,24 @@ public sealed class StartHost
         _switcher = new(() => _open?.Read() ?? [], () => BarWindow.WithNotch) { Changed = () => Dock?.Look() };
         _beat.Tick += (_, _) => _keys?.Beat();
         AppList.Launched = id => _here.BeginInvoke(() => { AppUse.Count(_settings.Opened, id); Save(); });
-        _settings.Changed += what => { if (what is nameof(Settings.WinKey) or nameof(Settings.AltTab)) Listen(); };
+        _settings.Changed += what => { if (what is nameof(Settings.WinKey) or nameof(Settings.AltTab)) Listen(); if (what == nameof(Settings.StartButton)) Button(); };
         Display.Changed += () => _here.BeginInvoke(() => Leave());
         Listen();
+        Button();
     }
+
+    /// <summary>The one on Windows' taskbar, or none. Asked again when the dock comes or goes.</summary>
+    public void Button()
+    {
+        bool on = _settings.StartButton && !_settings.Dock;
+        if (on == (_button != null)) return;
+        _button?.Dispose();
+        _button = !on ? null : new(Toggle, () => _settings.Change(nameof(Settings.StartButton), () => _settings.StartButton = false));
+        if (on) Warm();
+    }
+
+    /// <summary>For a pinned button that started Nockle just now or found it running.</summary>
+    public void Open() { if (_start == null) Toggle(); }
 
     async void Listen()
     {
@@ -50,10 +65,18 @@ public sealed class StartHost
         if (_warm) return;
         _warm = true;
         var apps = await AppList.Shared;
-        await Task.Delay(4000);
-        _ = Task.Run(Backdrop.Now);
+        await Task.Delay(700);
+        var use = AppUse.FromWindows(DateTime.Now);
+        // What is on the first page comes first.
+        var icons = Task.WhenAll(apps.All.Where(a => !AppSearch.IsExtra(a)).OrderByDescending(a => _settings.Opened.GetValueOrDefault(a.Id) + use.GetValueOrDefault(a.Id)).ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).Select(a => AppIcons.For(a.Id)));
+        var back = await Task.Run(Backdrop.Now);
         _ = OwnFiles.Renew();
-        await Task.WhenAll(apps.All.Where(a => !AppSearch.IsExtra(a)).Select(a => AppIcons.For(a.Id)));
+        await icons;
+        // The first time it is put together takes far longer than any later one. So that happens here, where nobody waits for it.
+        StartView? once = null;
+        await _here.InvokeAsync(() => once = new(_settings, apps, use, back, Display.W, Display.H), DispatcherPriority.ApplicationIdle);
+        await _here.InvokeAsync(() => { once!.Measure(new(Display.W, Display.H)); once.Arrange(new(0, 0, Display.W, Display.H)); }, DispatcherPriority.ApplicationIdle);
+        once = null;
         Card.Tidy();
     }
 
@@ -86,6 +109,8 @@ public sealed class StartHost
             if (apps.ById(a.Id) is { Gone: false }) return; // Windows still lists it
             _settings.Opened.Remove(a.Id);
             _settings.Other.Remove(a.Id);
+            StartFolder.Forget(_settings.Folders, a.Id);
+            _settings.StartOrder.Remove(a.Id);
             _settings.DockApps?.Remove(a.Id);
             Save();
             Dock?.Again();
@@ -98,6 +123,8 @@ public sealed class StartHost
     public void Stop()
     {
         _beat.Stop();
+        _button?.Dispose();
+        _button = null;
         _keys?.Dispose();
         _keys = null;
         _switcher.Key(SwitchKey.Stop);

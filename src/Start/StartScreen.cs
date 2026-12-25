@@ -25,15 +25,22 @@ public interface IStartItem
 public sealed class StartTile : Border, IStartItem
 {
     public AppInfo? App { get; }
-    public string Key => App?.Id ?? "";
-    public string Label { get; }
+    public string Key => App?.Id ?? Folder?.Key ?? "other:";
+    /// <summary>Which place it has on the pages or in its folder.</summary>
+    internal int Slot { get; set; }
+    public string Label { get; private set; }
     public Action Go { get; }
+    /// <summary>Set when this is a folder of your own.</summary>
+    public StartFolder? Folder { get; init; }
+    public FrameworkElement Picture { get; }
+    readonly Border _behind = new() { Margin = new(-9), Opacity = 0, Background = Tint(0x40), BorderBrush = Tint(0x60), BorderThickness = new(1.5) };
+    readonly TextBlock _text;
     static readonly Brush On = Tint(0x2E);
     internal static Brush Tint(byte a) { var b = new SolidColorBrush(Color.FromArgb(a, 255, 255, 255)); b.Freeze(); return b; }
 
     public StartTile(AppInfo? app, string name, FrameworkElement picture, double wide, Action go, double text = 13)
     {
-        (App, Label, Go) = (app, name, go);
+        (App, Label, Go, Picture) = (app, name, go, picture);
         MouseLeftButtonUp += (_, e) => { e.Handled = true; go(); };
         Width = wide;
         Padding = new(6, 12, 6, 11);
@@ -41,9 +48,20 @@ public sealed class StartTile : Border, IStartItem
         Background = Brushes.Transparent;
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
-        var label = new TextBlock { Text = name, FontSize = text, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 9, 0, 0) };
-        Child = new StackPanel { Children = { picture, label } };
+        _text = new() { Text = name, FontSize = text, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 9, 0, 0) };
+        Child = new StackPanel { Children = { new Grid { HorizontalAlignment = HorizontalAlignment.Center, Children = { _behind, picture } }, _text } };
         Motion.SetPress(picture, true);
+    }
+
+    public void Rename(string name) => _text.Text = Label = name;
+
+    /// <summary>Something is held over it: an app becomes a folder with room for two, a folder grows a little.</summary>
+    public void Ready(bool on)
+    {
+        _behind.CornerRadius = new(Picture.ActualWidth * 0.28);
+        if (App != null) Motion.Fade(_behind, on ? 1 : 0, 140);
+        Motion.Grow(Picture, !on ? 1 : App != null ? 0.62 : 1.14, 360, 0.6);
+        if (on) Picture.RenderTransformOrigin = App != null ? new(0.16, 0.16) : new(0.5, 0.5); // it moves over, so that both can be seen
     }
 
     public bool Selected { set => Background = value ? On : Brushes.Transparent; }
@@ -115,15 +133,14 @@ public sealed class StartSum : Border, IStartItem
 /// Our own Start, like Launchpad: every app on pages over the blurred wallpaper. Type to find one. It knows nothing about
 /// windows and focus, so it can be drawn without a screen.
 /// </summary>
-public sealed class StartView : Grid
+public sealed partial class StartView : Grid
 {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     public const int Rows = 5;
     /// <summary>Fewer on a narrow or upright screen.</summary>
     public int Columns { get; }
     int PerPage => Columns * Rows;
-    readonly int FolderColumns;
-    const double Top = 112, FolderCell = 142;
+    const double Top = 112;
 
     readonly Settings _settings;
     readonly AppList _apps;
@@ -165,7 +182,6 @@ public sealed class StartView : Grid
         (_settings, _apps, _windows, _w, _h) = (settings, apps, windows, w, h);
         _side = Math.Round(w * 0.09);
         Columns = Math.Clamp((int)((w - 2 * _side) / 118), 3, 7);
-        FolderColumns = Math.Clamp((int)((w - 120) / FolderCell), 2, 6);
         _cellW = (w - 2 * _side) / Columns;
         _below = settings.Dock ? DockView.PillH + 2 * DockView.Gap : 26;
         _cellH = (h - Top - (_below + 44)) / Rows;
@@ -193,14 +209,19 @@ public sealed class StartView : Grid
         Children.Add(_folder);
         Children.Add(_search);
         Children.Add(_power);
+        Children.Add(_hand);
+        _turn.Tick += (_, _) => Further();
+        _room.Tick += (_, _) => { if (!Holding) { _room.Stop(); return; } MakeRoom(); Look(); };
+        Unloaded += (_, _) => { _turn.Stop(); _room.Stop(); };
+        MouseRightButtonUp += (_, e) => { if (FolderOpen || Searching || Holding || Asking || _search.IsMouseOver || _power.IsMouseOver) return; e.Handled = true; OrderMenu(); };
         _box.TextChanged += (_, _) => Typed();
         ShowAll();
         ShowPower();
 
-        PreviewMouseLeftButtonDown += (_, e) => Press(e.GetPosition(this));
-        PreviewMouseMove += (_, e) => Drag(e.GetPosition(this), e.LeftButton == MouseButtonState.Pressed);
+        PreviewMouseLeftButtonDown += (_, e) => Press(e.GetPosition(this), e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch);
+        PreviewMouseMove += (_, e) => { Drag(e.GetPosition(this), e.LeftButton == MouseButtonState.Pressed); if (Holding) e.Handled = true; };
         PreviewMouseLeftButtonUp += (_, e) => e.Handled = Release() || _menuUp || MenuElsewhere() || Environment.TickCount64 - _menuShut < 300; // the click that shuts a menu does nothing else
-        LostMouseCapture += (_, _) => { if (_swiping) Release(); };
+        LostMouseCapture += (_, e) => { if (_swiping) Release(); if (e.OriginalSource == this) PutBack(); };
         MouseLeftButtonUp += (_, e) =>
         {
             if (_search.IsMouseOver || _power.IsMouseOver || _dots.IsMouseOver) return;
@@ -212,7 +233,7 @@ public sealed class StartView : Grid
     public void Focus_() { _box.Focus(); Keyboard.Focus(_box); }
 
     /// <summary>Something was installed or removed.</summary>
-    public void AppsChanged() { ShowAll(); Typed(); }
+    public void AppsChanged() { if (Holding || Naming) { _late = true; return; } ShowAll(); Typed(); }
 
     double Used(string id) => _settings.Opened.GetValueOrDefault(id) + _windows.GetValueOrDefault(id);
 
@@ -220,14 +241,15 @@ public sealed class StartView : Grid
 
     void ShowAll()
     {
-        var (shown, other) = AppSearch.Sort(_apps.All, _settings.Dock ? _settings.DockApps ?? [] : [], _settings.Other, Used, Columns);
-        _all = [.. shown.Select(a => Tile(a))];
-        if (other.Count > 0)
-        {
-            var folder = new StartTile(null, "Other", Preview(other), _name, () => ShowFolder(true));
-            _all.Add(folder);
-        }
-        _inside = [.. other.Select(a => Tile(a, true))];
+        var kept = _settings.Folders.SelectMany(f => f.Apps).ToHashSet();
+        var dock = _settings.Dock ? _settings.DockApps ?? [] : [];
+        var (shown, other) = AppSearch.Sort(_apps.All.Where(a => !kept.Contains(a.Id)), dock, _settings.Other, Used, Columns);
+        _other = other;
+        _all = [.. shown.Select(Tile)];
+        // Your own folders come right after the apps you use most.
+        _all.InsertRange(Math.Min(Columns, shown.Count(a => Used(a.Id) > 0 && !dock.Contains(a.Id))), _settings.Folders.Where(f => In(f).Count > 0).Select(FolderTile));
+        if (other.Count > 0) _all.Add(FolderTile(null));
+        _all = InOrder(_all);
         _strip.Children.Clear();
         for (int i = 0; i < _all.Count; i++) Place(_strip, _all[i], i, i / PerPage * _w);
         _pages = Math.Max(1, (_all.Count + PerPage - 1) / PerPage);
@@ -239,22 +261,27 @@ public sealed class StartView : Grid
             dot.MouseLeftButtonUp += (_, e) => { e.Handled = true; Go(to); };
             _dots.Children.Add(dot);
         }
-        FillFolder();
+        if (FolderOpen)
+        {
+            FillFolder();
+            if (_inside.Count == 0 || _open != null && !_settings.Folders.Contains(_open)) ShowFolder(false);
+        }
         Go(Math.Min(Page, _pages - 1));
     }
 
     void Place(Canvas on, StartTile t, int i, double x)
     {
+        t.Slot = i;
         var cell = new Grid { Width = _cellW, Height = _cellH, Children = { t } };
         Canvas.SetLeft(cell, x + _side + i % Columns * _cellW);
         Canvas.SetTop(cell, Top + i / Columns % Rows * _cellH);
         on.Children.Add(cell);
     }
 
-    StartTile Tile(AppInfo a, bool small = false)
+    StartTile Tile(AppInfo a)
     {
-        var t = new StartTile(a, a.Name, Picture(a.Id, small ? 68 : _icon), small ? 128 : _name, () => Open(a), small ? 12 : 13);
-        t.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu(a); };
+        var t = new StartTile(a, a.Name, Picture(a.Id, _icon), _name, () => Open(a));
+        t.MouseRightButtonUp += (_, e) => { e.Handled = true; if (!Holding) Menu(a); };
         return t;
     }
 
@@ -300,11 +327,25 @@ public sealed class StartView : Grid
     double _from, _wheel;
     readonly Stopwatch _turned = Stopwatch.StartNew(), _held = new();
 
-    internal void Press(Point p) => _down = FolderOpen || Searching || _search.IsMouseOver || _power.IsMouseOver ? null : p;
+    /// <summary>On an app or a folder the mouse takes it along, next to it the page goes along. A finger always turns the page.</summary>
+    internal void Press(Point p, bool finger = false)
+    {
+        if (Naming && !_title!.IsMouseOver) StopNaming();
+        _ate = false;
+        bool elsewhere = Searching || _search.IsMouseOver || _power.IsMouseOver;
+        _grab = elsewhere || finger ? null : TileAt(p);
+        _down = elsewhere || FolderOpen && _grab == null ? null : p;
+    }
 
     internal void Drag(Point p, bool pressed)
     {
         if (!pressed || _down is not { } from) return;
+        if (!Holding && _grab != null)
+        {
+            if ((p - from).Length < 8) return;
+            Lift(_grab, from);
+        }
+        if (Holding) { Carry(p); return; }
         double dx = p.X - from.X;
         if (!_swiping)
         {
@@ -320,10 +361,12 @@ public sealed class StartView : Grid
         _slide.X = x;
     }
 
-    /// <summary>True when it was a swipe and not a click.</summary>
+    /// <summary>True when something was moved and it wasn't a click.</summary>
     internal bool Release()
     {
-        _down = null;
+        (_down, _grab) = (null, null);
+        if (Holding) { LetGo(); return true; }
+        if (_ate) { _ate = false; return true; }
         if (!_swiping) return false;
         _swiping = false;
         if (IsMouseCaptured) ReleaseMouseCapture();
@@ -343,35 +386,6 @@ public sealed class StartView : Grid
         _wheel = 0;
         _turned.Restart();
         Select(-1);
-    }
-
-    // ---------- the folder ----------
-
-    void FillFolder()
-    {
-        var inside = new WrapPanel { Width = FolderColumns * FolderCell };
-        foreach (var t in _inside) inside.Children.Add(new Grid { Width = FolderCell, Height = 128, Children = { t } });
-        var title = new TextBlock { Text = "Other", FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 0, 0, 18) };
-        var card = new Border
-        {
-            CornerRadius = new(34), Background = StartTile.Tint(0x26), BorderBrush = StartTile.Tint(0x30), BorderThickness = new(1), Padding = new(24, 20, 18, 20),
-            Child = new Glider { Upright = true, MaxHeight = Math.Min(128 * 4 + 40, _h - 330), Child = inside },
-        };
-        card.MouseLeftButtonUp += (_, e) => e.Handled = true; // between the icons
-        _folder.Children.Clear();
-        _folder.Children.Add(new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { title, card } });
-    }
-
-    public void ShowFolder(bool on)
-    {
-        if (FolderOpen == on) return;
-        Select(-1);
-        FolderOpen = on;
-        if (on) { _folder.Visibility = Visibility.Visible; Motion.Fade(_folder, 1, 200); Motion.Pop(_folder, 0.82); }
-        else Motion.Fade(_folder, 0, 140, then: () => { if (!FolderOpen) _folder.Visibility = Visibility.Collapsed; });
-        Motion.Fade(_stage, on ? 0 : 1, 200);
-        _stage.IsHitTestVisible = !on;
-        Go(Page);
     }
 
     // ---------- searching ----------
@@ -522,7 +536,13 @@ public sealed class StartView : Grid
     /// <summary>True when the key was for us and not for the search field.</summary>
     internal bool Press(Key k)
     {
-        int columns = FolderOpen ? FolderColumns : Columns;
+        if (Holding) { if (k == Key.Escape) PutBack(); return true; }
+        if (Naming)
+        {
+            if (k is Key.Enter or Key.Escape) StopNaming(k == Key.Enter);
+            return k is Key.Enter or Key.Escape;
+        }
+        int columns = FolderOpen ? _folderColumns : Columns;
         if (Searching && k is Key.Right or Key.Left or Key.Down or Key.Up) { _moved = true; Select(Beside(k)); return true; }
         void Move(int by) => Select(_at < 0 ? (FolderOpen || Searching ? 0 : Page * PerPage) : Math.Max(0, _at + by));
         switch (k)
@@ -568,12 +588,14 @@ public sealed class StartView : Grid
 
     void Menu(AppInfo a)
     {
-        bool inside = _inside.Any(t => t.App?.Id == a.Id);
+        bool inside = _other.Any(o => o.Id == a.Id);
+        var own = _settings.Folders.FirstOrDefault(f => f.Apps.Contains(a.Id));
         var menu = new ContextMenu { PlacementTarget = this, Placement = PlacementMode.MousePoint };
         void Add(string text, Action does, bool? ticked = null) => AddTo(menu, text, () => { does(); try { _settings.Save(); } catch (IOException ex) { Log.Write("Start: " + ex.Message); } }, ticked);
         Add("Open", () => Open(a));
         if (_settings.Dock && (_settings.DockApps ??= []) is var pins) Add("Keep in dock", () => { if (!pins.Remove(a.Id)) pins.Add(a.Id); PinsChanged(); }, pins.Contains(a.Id));
-        Add(inside ? "Take out of Other" : "Move to Other", () => { _settings.Other[a.Id] = !inside; ShowAll(); });
+        if (own != null) Add($"Take out of {own.Name.Replace("_", "__")}", () => TakeOut(a));
+        else Add(inside ? "Take out of Other" : "Move to Other", () => { _settings.Other[a.Id] = !inside; ShowAll(); });
         if (RemovalPlan.Allowed(a)) Add("Uninstall...", () => { Done(true); Uninstall(a); });
         ShowMenu(menu);
     }

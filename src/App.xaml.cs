@@ -5,9 +5,9 @@ namespace NockleApp;
 
 public partial class App : Application
 {
-    const string QuitSignal = "NockleApp.Quit", WelcomeSignal = "NockleApp.Welcome", SettingsSignal = "NockleApp.Settings";
+    const string QuitSignal = "NockleApp.Quit", WelcomeSignal = "NockleApp.Welcome", SettingsSignal = "NockleApp.Settings", StartSignal = "NockleApp.Start";
     Mutex? _single;
-    EventWaitHandle? _quit, _welcome, _show;
+    EventWaitHandle? _quit, _welcome, _show, _start;
     static DockWindow? _dock;
     static StartHost? _host;
 
@@ -18,6 +18,7 @@ public partial class App : Application
         settings.Save();
         if (!on) CloseDock();
         else if (_dock == null) (_host!.Dock = _dock = new(settings, _host)).Show();
+        _host?.Button();
     }
 
     /// <summary>Quits properly and starts again.</summary>
@@ -49,11 +50,16 @@ public partial class App : Application
         bool tryOut = e.Args is ["--welcome"];
         if (tryOut && EventWaitHandle.TryOpenExisting(WelcomeSignal, out var up)) { up.Set(); Shutdown(); return; }
 
+        bool start = e.Args is [StartButton.Argument];
         _single = new Mutex(true, "NockleApp.SingleInstance", out bool first);
         if (!first)
         {
             // It runs already. Without the notch and the dock, this is how you get to the settings.
-            if (EventWaitHandle.TryOpenExisting(SettingsSignal, out var there)) there.Set();
+            if (EventWaitHandle.TryOpenExisting(start ? StartSignal : SettingsSignal, out var there))
+            {
+                StartView.AllowFront(); // we were clicked, and it is the other one that opens something
+                there.Set();
+            }
             Shutdown();
             return;
         }
@@ -79,6 +85,8 @@ public partial class App : Application
         ThreadPool.RegisterWaitForSingleObject(_welcome, (_, _) => Dispatcher.BeginInvoke(() => WelcomeScreen.Open(notch.Prefs, notch.Prefs.Welcomed)), null, -1, false);
         _show = new(false, EventResetMode.AutoReset, SettingsSignal);
         ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(() => { if (!WelcomeScreen.IsUp) SettingsScreen.Open(notch.Prefs); }), null, -1, false);
+        _start = new(false, EventResetMode.AutoReset, StartSignal);
+        ThreadPool.RegisterWaitForSingleObject(_start, (_, _) => Dispatcher.BeginInvoke(() => { if (!WelcomeScreen.IsUp) _host.Open(); }), null, -1, false);
         try
         {
             if (notch.Prefs.Dock) ShowDock(notch.Prefs, true);
@@ -86,6 +94,7 @@ public partial class App : Application
         }
         catch (Exception ex) { Log.Write("Dock: " + ex); }
         if (tryOut || !notch.Prefs.Welcomed) WelcomeScreen.Open(notch.Prefs, notch.Prefs.Welcomed);
+        else if (start) _host.Open();
     }
 }
 

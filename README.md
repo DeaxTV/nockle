@@ -40,7 +40,7 @@ Free and open source.
 <td width="50%" valign="top">
 <img src="docs/media/readme/start.webp" alt="Start searching for pho, with an app, a setting and files below">
 <h3>A Start that finds it</h3>
-<p>Apps, files, settings, even sums. Drag an app onto the bin to uninstall it.</p>
+<p>Apps, files, settings, even sums. Make folders, put everything in your own order, and drag an app onto the bin to uninstall it.</p>
 </td>
 </tr>
 <tr>
@@ -77,7 +77,7 @@ Free and open source.
 
 It isn't signed yet, so Windows will probably warn you first. "More info" and then "Run anyway" opens it. If you would rather not, [build it yourself](docs/BUILDING.md) with two commands.
 
-For Windows 11, 64-bit. Windows 10 should work too, but nobody has tried it yet. This is version 0.9: still early, and hardly tried on other PCs. If you try it, [tell me how it went](../../issues), above all with Windows 10 or two screens.
+For Windows 11, 64-bit. Windows 10 should work too, but nobody has tried it yet. It is still early, and hardly tried on other PCs. If you try it, [tell me how it went](../../issues), above all with Windows 10 or two screens.
 
 ## Private by default
 

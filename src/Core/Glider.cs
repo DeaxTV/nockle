@@ -51,6 +51,8 @@ public sealed class Glider : FrameworkElement
 
     /// <summary>Up and down instead of sideways.</summary>
     public bool Upright { get; set; }
+    /// <summary>Whether the mouse can pull it along. Not where it takes things into the hand.</summary>
+    public bool ByHand { get; set; } = true;
     public UIElement? Child { get => _rail.Child; set => _rail.Child = value; }
 
     protected override int VisualChildrenCount => 1;
@@ -201,7 +203,7 @@ public sealed class Glider : FrameworkElement
 
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is DependencyObject on && IsOwnBusiness(on)) return;
+        if (!ByHand || e.OriginalSource is DependencyObject on && IsOwnBusiness(on)) return;
         if (Press(e.GetPosition(this))) e.Handled = true;
     }
     protected override void OnPreviewMouseMove(MouseEventArgs e)

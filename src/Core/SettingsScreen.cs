@@ -51,7 +51,7 @@ public sealed class Toggle : FrameworkElement
 public static class Sign
 {
     /// <summary>In the order of the picture, 6 across.</summary>
-    internal static readonly string[] Names = ["glass", "floating", "dock", "dockhides", "badges", "topbar", "barhides", "ai", "music", "alerts", "shelf", "screenshots", "copies", "notes", "winkey", "alttab", "power", "updates", "daylight", "backup", "restore", "over", "weather", "timer", "extensions", "local"];
+    internal static readonly string[] Names = ["glass", "floating", "dock", "dockhides", "badges", "topbar", "barhides", "ai", "music", "alerts", "shelf", "screenshots", "copies", "notes", "winkey", "alttab", "power", "updates", "daylight", "backup", "restore", "over", "weather", "timer", "extensions", "local", "launcher"];
     const int Side = 128;
     static BitmapSource? _all;
 
@@ -168,8 +168,9 @@ public sealed class SettingsView : Grid
                 Row("Hide the bar when a window needs it", "barhides", nameof(Settings.BarHides), () => s.BarHides, on => s.BarHides = on, () => s.Dock, () => s.TopBar)));
         var right = Column(
             notch,
-            Group("Keyboard",
+            Group("Start and Alt+Tab",
                 Row("Windows key opens our Start", "winkey", nameof(Settings.WinKey), () => s.WinKey, on => s.WinKey = on),
+                Row("Start button on Windows' taskbar", "launcher", nameof(Settings.StartButton), () => s.StartButton, on => s.StartButton = on, () => !s.Dock),
                 Row("Alt+Tab with large pictures", "alttab", nameof(Settings.AltTab), () => s.AltTab, on => s.AltTab = on)));
         right.Children.Add(Group($"Nockle {Updates.Mine}", up,
                 Row("Tell me about new versions", "updates", nameof(Settings.Updates), () => s.Updates, on => s.Updates = on)));
