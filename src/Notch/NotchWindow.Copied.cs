@@ -14,10 +14,11 @@ public partial class NotchWindow
     void WatchCopies()
     {
         _copyWatcher?.Dispose();
-        _copyWatcher = _settings.Copies ? new(c => Dispatcher.BeginInvoke(() => Keep(c))) : null;
-        if (!_settings.Copies) _copies.Clear();
-        if (!_settings.Copies && _tab == CopiedAt) TabHome.IsChecked = true;
-        Show(TabCopied, _settings.Copies);
+        bool on = _settings is { Copies: true, Notch: true };
+        _copyWatcher = on ? new(c => Dispatcher.BeginInvoke(() => Keep(c))) : null;
+        if (!on) _copies.Clear();
+        if (!on && _tab == CopiedAt) TabHome.IsChecked = true;
+        Show(TabCopied, on);
         Dispatcher.BeginInvoke(() => MovePill(false), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 

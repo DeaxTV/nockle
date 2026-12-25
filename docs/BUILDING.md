@@ -19,7 +19,7 @@ To quit, right-click the notch.
 | `src\Dock` | the dock, Alt+Tab, and hiding the taskbar |
 | `src\Start` | Start, search and the uninstaller |
 | `src\Core` | what all of them share: settings, glass, animations |
-| `setup` | the installer |
+| `setup` | the installer; its page with the parts is `src\Core\Parts.cs`, which Nockle's first start uses too |
 | `docs` | the page, the guide and the pictures |
 
 `build.ps1` builds Nockle, `setup.ps1` makes the setup file.

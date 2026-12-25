@@ -140,6 +140,8 @@ public sealed class StartView : Grid
     List<StartTile> _all = [], _inside = [];
     List<IStartItem> _found = [];
     int _pages = 1, _at = -1;
+    /// <summary>What the dock takes up at the bottom, or some air without it.</summary>
+    readonly double _below;
     bool _menuUp;
     long _menuShut;
 
@@ -165,7 +167,8 @@ public sealed class StartView : Grid
         Columns = Math.Clamp((int)((w - 2 * _side) / 118), 3, 7);
         FolderColumns = Math.Clamp((int)((w - 120) / FolderCell), 2, 6);
         _cellW = (w - 2 * _side) / Columns;
-        _cellH = (h - Top - (DockView.PillH + 2 * DockView.Gap + 44)) / Rows;
+        _below = settings.Dock ? DockView.PillH + 2 * DockView.Gap : 26;
+        _cellH = (h - Top - (_below + 44)) / Rows;
         _icon = Math.Clamp(Math.Min(_cellH - 58, _cellW - 44), 32, Math.Clamp(h * 0.075, 88, 128)); // smaller on a small screen, larger on a very large one
         _name = Math.Min(148, _cellW - 6);
         (Width, Height, ClipToBounds, Focusable) = (w, h, true, false);
@@ -182,7 +185,7 @@ public sealed class StartView : Grid
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 54, 0, 0),
             Child = new DockPanel { Children = { glass, new Grid { Children = { _hint, _box } } } },
         };
-        _dots.Margin = new(0, 0, 0, DockView.PillH + 2 * DockView.Gap + 14);
+        _dots.Margin = new(0, 0, 0, _below + 14);
         _stage.Children.Add(_strip);
         _stage.Children.Add(_hits);
         Children.Add(_stage);
@@ -217,7 +220,7 @@ public sealed class StartView : Grid
 
     void ShowAll()
     {
-        var (shown, other) = AppSearch.Sort(_apps.All, _settings.DockApps ?? [], _settings.Other, Used, Columns);
+        var (shown, other) = AppSearch.Sort(_apps.All, _settings.Dock ? _settings.DockApps ?? [] : [], _settings.Other, Used, Columns);
         _all = [.. shown.Select(a => Tile(a))];
         if (other.Count > 0)
         {
@@ -448,7 +451,7 @@ public sealed class StartView : Grid
         }
         if (apps.Count > 0) y += _cellH + 8; else y += 10;
 
-        int room = Math.Clamp((int)((_h - y - DockView.PillH - 2 * DockView.Gap - 34) / StartRow.Tall), 1, 9);
+        int room = Math.Clamp((int)((_h - y - _below - 34) / StartRow.Tall), 1, 9);
         _set = SettingsPage.Find(text);
         var web = text.Length > 1 && _above == 0 ? new StartRow("web", $"Search the web for “{text}”", "", StartRow.Sign("\uE774"), () => Leave("the browser", () => WebSearch.Open(text))) : null;
         if (web != null) room--;
@@ -565,12 +568,11 @@ public sealed class StartView : Grid
 
     void Menu(AppInfo a)
     {
-        var pins = _settings.DockApps ??= [];
         bool inside = _inside.Any(t => t.App?.Id == a.Id);
         var menu = new ContextMenu { PlacementTarget = this, Placement = PlacementMode.MousePoint };
         void Add(string text, Action does, bool? ticked = null) => AddTo(menu, text, () => { does(); try { _settings.Save(); } catch (IOException ex) { Log.Write("Start: " + ex.Message); } }, ticked);
         Add("Open", () => Open(a));
-        Add("Keep in dock", () => { if (!pins.Remove(a.Id)) pins.Add(a.Id); PinsChanged(); }, pins.Contains(a.Id));
+        if (_settings.Dock && (_settings.DockApps ??= []) is var pins) Add("Keep in dock", () => { if (!pins.Remove(a.Id)) pins.Add(a.Id); PinsChanged(); }, pins.Contains(a.Id));
         Add(inside ? "Take out of Other" : "Move to Other", () => { _settings.Other[a.Id] = !inside; ShowAll(); });
         if (RemovalPlan.Allowed(a)) Add("Uninstall...", () => { Done(true); Uninstall(a); });
         ShowMenu(menu);
@@ -581,7 +583,7 @@ public sealed class StartView : Grid
         var menu = new ContextMenu { PlacementTarget = this, Placement = PlacementMode.MousePoint };
         AddTo(menu, "Open", () => Leave("a file", () => Run(f.Path)));
         AddTo(menu, "Show in its folder", () => Leave("a folder", () => Process.Start("explorer.exe", $"/select,\"{f.Path}\"")?.Dispose()));
-        if (f.IsFolder) AddTo(menu, "Keep in dock", () => { DockFolder.Switch(_settings, f.Path); try { _settings.Save(); } catch (IOException ex) { Log.Write("Start: " + ex.Message); } PinsChanged(); }, DockFolder.Has(_settings, f.Path));
+        if (f.IsFolder && _settings.Dock) AddTo(menu, "Keep in dock", () => { DockFolder.Switch(_settings, f.Path); try { _settings.Save(); } catch (IOException ex) { Log.Write("Start: " + ex.Message); } PinsChanged(); }, DockFolder.Has(_settings, f.Path));
         ShowMenu(menu);
     }
 
@@ -742,7 +744,7 @@ public sealed class StartScreen : FullScreen
         IntPtr now = Native.GetForegroundWindow();
         if (now == Handle) _focused = true;
         else if (!_focused && _open.ElapsedMilliseconds < 1200) { Panels.Press(0xE8); Focus_(); } // refused to whoever didn't cause the last key press: this key means nothing
-        else if (now == _dock) { if (!Menus.IsOpen && !_view.MenuElsewhere()) Focus_(); } // its menu had the keyboard
+        else if (now != 0 && now == _dock) { if (!Menus.IsOpen && !_view.MenuElsewhere()) Focus_(); } // its menu had the keyboard
         else if (now != 0) Leave(true); // you went somewhere else
     }
 

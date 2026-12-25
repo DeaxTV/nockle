@@ -38,7 +38,7 @@ public static class Backup
         {
             if (JsonNode.Parse(text) is not JsonObject all || all["File"] is not JsonValue v || !v.TryGetValue(out string? mark) || mark != Mark) return null;
             foreach (string name in Here) all.Remove(name);
-            return all.Deserialize<Settings>()?.Mended();
+            return Settings.Read(all.ToJsonString());
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException) { return null; }
     }
@@ -53,7 +53,7 @@ public static class Backup
     {
         if (!File.Exists(Next)) return;
         Settings? next = null;
-        try { next = JsonSerializer.Deserialize<Settings>(File.ReadAllText(Next))?.Mended(); }
+        try { next = Settings.Read(File.ReadAllText(Next)); }
         catch (JsonException ex) { Log.Write("Settings to bring back: " + ex.Message); }
         if (next != null)
         {

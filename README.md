@@ -64,7 +64,7 @@ Free and open source.
 <td width="50%" valign="top">
 <img src="docs/media/readme/parts.webp" alt="The Extensions page: nine parts with a switch each, and a picture of the notch">
 <h3>Only what you want</h3>
-<p>Switch off any part you don't need. What is off does nothing.</p>
+<p>The setup asks which parts you like, even just Start. What is off does nothing.</p>
 </td>
 </tr>
 </table>
@@ -73,7 +73,7 @@ Free and open source.
 
 ## Get it
 
-**[Download the setup](../../releases/latest)**, open it, and answer a few questions. You can remove it in Windows' settings like any other app.
+**[Download the setup](../../releases/latest)**, open it, and pick the parts you want. You can remove it in Windows' settings like any other app.
 
 It isn't signed yet, so Windows will probably warn you first. "More info" and then "Run anyway" opens it. If you would rather not, [build it yourself](docs/BUILDING.md) with two commands.
 

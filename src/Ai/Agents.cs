@@ -5,7 +5,7 @@ public enum Look { Crab, Floater, Cloud, Robot, Ghost, Cat }
 
 /// <param name="Account">Which of the agent's accounts it runs under, or -1 for one that isn't signed in here.</param>
 /// <param name="Workspace">The workspace the app says it belongs to, if known.</param>
-/// <param name="Helper">Started by a program and not by you, so nobody waits for its end.</param>
+/// <param name="Helper">Started by a program, or stopped by you, so nobody waits for its end.</param>
 /// <param name="Asked">When you last wrote to it, if known.</param>
 public record Session(string Id, string Name, Mood Mood, DateTimeOffset Since, int Account = 0, string Workspace = "", bool Helper = false, long Asked = 0);
 /// <param name="Active">The workspace its app is switched to, if known.</param>
@@ -67,8 +67,10 @@ public sealed class Agent(string name, Look look, string[] processes, Watcher wa
     public AiKind? Kind { get; init; }
     /// <summary>The colour of its character, or null for one that has its own.</summary>
     public System.Windows.Media.Color? Tint { get; init; }
-    /// <summary>It only tells whether it is open.</summary>
+    /// <summary>It has no limits, so the time you use it is counted instead.</summary>
     public bool Basic => accounts.Length == 0;
+    /// <summary>It only tells whether it is open.</summary>
+    public bool OnlyOpen => Basic && Kind?.Chats != true;
     /// <summary>Its name in the Start menu's app list, for opening it.</summary>
     public string AppId { get; init; } = "";
     /// <summary>The account its app is switched to, or -1.</summary>
@@ -150,6 +152,6 @@ public sealed class Agent(string name, Look look, string[] processes, Watcher wa
 
     public string Word => Mood switch
     {
-        Mood.Waiting => "Needs you", Mood.Done => "Finished", Mood.Working => "Working", Mood.Idle => Basic ? "Open" : "Idle", _ => "Not running",
+        Mood.Waiting => "Needs you", Mood.Done => "Finished", Mood.Working => "Working", Mood.Idle => OnlyOpen ? "Open" : "Idle", _ => "Not running",
     };
 }

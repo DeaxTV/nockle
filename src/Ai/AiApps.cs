@@ -33,6 +33,8 @@ public sealed record AiKind(string Id, string Name, Look Look, int Colour, strin
     /// <summary>Shown without being asked for, once it is installed.</summary>
     public bool Usual { get; init; }
     public OwnAi? Own { get; init; }
+    /// <summary>It tells what its chats are doing, but has no limits of its own.</summary>
+    public bool Chats { get; init; }
 }
 
 public static class AiApps
@@ -48,6 +50,7 @@ public static class AiApps
         new("codex", "ChatGPT", Look.Cloud, 0x3FBF9B, Full, "ChatGPT", "codex") { Command = "codex", AppName = "ChatGPT", AppId = "OpenAI.Codex_2p2nqsd0c76g0!App", Usual = true, Login = new(".codex", "auth.json", "CODEX_HOME", "login") },
         new("antigravity", "Antigravity", Look.Floater, 0x4B92F7, Full, "Antigravity") { Command = "agy", AppName = "Antigravity", AppId = "electron.app.Antigravity", Usual = true },
         new("opencode", "OpenCode", Look.Robot, 0xC9CCD6, "Shows what it's doing and what it cost", "opencode-desktop", "opencode-cli", "opencode") { Command = "opencode", AppName = "OpenCode", AppId = "ai.opencode.desktop", Usual = true },
+        new("t3code", "T3 Code", Look.Cat, 0xE58AB8, "Shows what it's doing and how long you used it", "T3 Code (Beta)", "T3 Code") { AppName = "T3 Code (Beta)", AppId = "com.t3tools.t3code", Usual = true, Chats = true },
         new("gemini", "Gemini", Look.Ghost, 0x6C9CFF, Open, "Gemini") { AppName = "Gemini", AppId = "com.google.gemini.windows", Usual = true },
         new("cursor", "Cursor", Look.Cat, 0xD8D8DE, Open, "Cursor") { AppName = "Cursor" },
         new("copilot", "Copilot", Look.Robot, 0x4FB8E8, Open, "copilot") { Command = "copilot", AppName = "Copilot" },
@@ -146,7 +149,7 @@ public static class AiApps
 
     // ---------- the crew ----------
 
-    public static Agent[] Crew(Settings s, string userHome) => !s.Has(Part) ? [] : [.. All(s).Where(k => IsOn(s, k)).Select(k => Make(s, k, userHome))];
+    public static Agent[] Crew(Settings s, string userHome) => !s.Shows(Part) ? [] : [.. All(s).Where(k => IsOn(s, k)).Select(k => Make(s, k, userHome))];
 
     static Agent Make(Settings s, AiKind k, string userHome)
     {
@@ -165,6 +168,7 @@ public static class AiApps
                 new Account("antigravity-gemini", () => LimitsReader.Antigravity(gemini: true)) { Plan = "Gemini" },
                 new Account("antigravity-others", () => LimitsReader.Antigravity(gemini: false)) { Plan = "Claude and GPT" }) { Kind = k, Tint = ColourOf(s, k), AppId = k.AppId, Logins = false },
             "opencode" => New(new OpenCodeWatcher(OpenCodeWatcher.DefaultFolder(userHome)), new Account("opencode", () => OpenCodeWatcher.Cost(OpenCodeWatcher.DefaultFolder(userHome)))),
+            "t3code" => New(new T3Watcher(T3Watcher.DefaultFolder(userHome))),
             _ => New(new OpenWatcher(k.Processes)),
         };
     }

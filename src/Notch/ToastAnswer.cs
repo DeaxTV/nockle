@@ -49,8 +49,13 @@ public static class ToastHands
         return null;
     }
 
-    public static bool Press(IntPtr h, Toast t, int button, int choice)
+    /// <summary>While a pop-up is still arriving, Windows says yes to a press and does nothing. That takes up to half a second.</summary>
+    const int Arrives = 900;
+
+    /// <param name="found">When its buttons were found, as Environment.TickCount64.</param>
+    public static bool Press(IntPtr h, Toast t, int button, int choice, long found)
     {
+        if (found + Arrives - Environment.TickCount64 is > 0 and var left) Thread.Sleep((int)left);
         IntPtr front = Native.GetForegroundWindow();
         try
         {
@@ -63,7 +68,21 @@ public static class ToastHands
         catch (Exception ex) when (Gone(ex)) { return false; }
         finally
         {
-            for (var c = Stopwatch.StartNew(); front != 0 && front != h && c.ElapsedMilliseconds < 300; Thread.Sleep(15)) if (Native.GetForegroundWindow() == h) { Native.SetForegroundWindow(front); break; }
+            GiveFocusBack(h, front);
+        }
+    }
+
+    /// <summary>
+    /// The pop-up takes the focus when it is pressed. Once it is gone, Windows gives it to a window of its own that nobody
+    /// sees, and typing goes nowhere. An app that the button opens may keep it.
+    /// </summary>
+    static void GiveFocusBack(IntPtr h, IntPtr front)
+    {
+        if (front == 0 || front == h || !Panels.IsWindowVisible(front)) return;
+        for (var c = Stopwatch.StartNew(); c.ElapsedMilliseconds < 400; Thread.Sleep(15))
+        {
+            IntPtr now = Native.GetForegroundWindow();
+            if (now != front && (now == 0 || now == h || !Panels.IsWindowVisible(now))) Native.SetForegroundWindow(front);
         }
     }
 

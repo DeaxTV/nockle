@@ -14,7 +14,7 @@ public partial class NotchWindow
 
     void OnDragOver(object sender, DragEventArgs e)
     {
-        bool take = !_draggingOut && _settings.Has("shelf") && Shelf.CanTake(e.Data);
+        bool take = !_draggingOut && _settings.Shows("shelf") && Shelf.CanTake(e.Data);
         e.Effects = !take ? DragDropEffects.None : (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : e.AllowedEffects & DragDropEffects.Link;
         e.Handled = true;
         if (take) { Open(TabShelf); ShelfGlow(true); }
@@ -24,7 +24,7 @@ public partial class NotchWindow
     {
         e.Handled = true;
         ShelfGlow(false);
-        if (_draggingOut || !_settings.Has("shelf")) return;
+        if (_draggingOut || !_settings.Shows("shelf")) return;
         try
         {
             var saving = _shelf.Add(e.Data);

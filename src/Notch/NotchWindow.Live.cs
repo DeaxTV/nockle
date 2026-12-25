@@ -46,7 +46,8 @@ public partial class NotchWindow
     async void WatchPopUps()
     {
         _popUps?.Dispose();
-        _popUps = _settings.NotchAlerts || _settings.Quiet ? new(CanTell, ShowToast, ShowLevel, IsShot) { Shows = _settings.NotchAlerts, Quiet = _settings.Quiet } : null;
+        bool alerts = _settings is { NotchAlerts: true, Notch: true };
+        _popUps = alerts || _settings.Quiet ? new(CanTell, ShowToast, ShowLevel, IsShot) { Shows = alerts, Quiet = _settings.Quiet } : null;
         _apps ??= await AppList.Shared;
     }
 

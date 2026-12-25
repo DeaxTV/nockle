@@ -37,7 +37,7 @@ $sdk = (dotnet --version)
 $refs = 'mscorlib', 'System', 'System.Core', 'System.Xaml', 'WPF\WindowsBase', 'WPF\PresentationCore', 'WPF\PresentationFramework' | ForEach-Object { "/reference:$old\$_.dll" }
 "[assembly: System.Reflection.AssemblyVersion(`"$version`")] [assembly: System.Reflection.AssemblyTitle(`"Nockle Setup`")] [assembly: System.Reflection.AssemblyProduct(`"Nockle`")]" | Out-File "$work\Version.cs" -Encoding utf8
 function Compile($to, $more) {
-    dotnet "$net\sdk\$sdk\Roslyn\bincore\csc.dll" /noconfig /nostdlib /nologo /target:winexe /optimize /deterministic "/pathmap:$PSScriptRoot=Nockle" $refs "/win32icon:$PSScriptRoot\src\Core\Nockle.ico" "/win32manifest:$PSScriptRoot\src\app.manifest" "/resource:$PSScriptRoot\src\Core\Nockle.ico,Nockle.ico" $more "/out:$to" "$PSScriptRoot\setup\Setup.cs" "$work\Version.cs"
+    dotnet "$net\sdk\$sdk\Roslyn\bincore\csc.dll" /noconfig /nostdlib /nologo /target:winexe /optimize /deterministic "/pathmap:$PSScriptRoot=Nockle" $refs "/win32icon:$PSScriptRoot\src\Core\Nockle.ico" "/win32manifest:$PSScriptRoot\src\app.manifest" "/resource:$PSScriptRoot\src\Core\Nockle.ico,Nockle.ico" $more "/out:$to" "$PSScriptRoot\setup\Setup.cs" "$PSScriptRoot\src\Core\Parts.cs" "$work\Version.cs"
     if ($LASTEXITCODE) { throw 'The setup did not build' }
 }
 Compile "$app\Remove.exe"

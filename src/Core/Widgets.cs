@@ -203,6 +203,9 @@ public sealed class Settings
     /// <summary>Parts that are switched off: the AI apps, music, the shelf, the notes. A part that is off does nothing at all.</summary>
     public HashSet<string> Off { get; set; } = [];
     public bool Has(string part) => !Off.Contains(part);
+    /// <summary>The notch. Without it, nothing that belongs into it is there either.</summary>
+    public bool Notch { get; set; } = true;
+    public bool Shows(string part) => Notch && Has(part);
     public void Turn(string part, bool on) { if (on) Off.Remove(part); else Off.Add(part); }
     /// <summary>How you set up each AI app, the programs you added, and extra accounts you took out of Nockle.</summary>
     public Dictionary<string, AiSetup> Ais { get; set; } = [];
@@ -234,9 +237,9 @@ public sealed class Settings
     public bool Dock { get; set; } = true;
     /// <summary>Slide the dock away while a window needs the space. Otherwise room is kept for it.</summary>
     public bool DockHides { get; set; } = true;
-    /// <summary>The Windows key opens our Start, while the dock is on.</summary>
+    /// <summary>The Windows key opens our Start.</summary>
     public bool WinKey { get; set; } = true;
-    /// <summary>Alt+Tab shows our own screen, while the dock is on.</summary>
+    /// <summary>Alt+Tab shows our own screen.</summary>
     public bool AltTab { get; set; } = true;
     /// <summary>Show on each icon in the dock how much is new.</summary>
     public bool Badges { get; set; } = true;
@@ -303,15 +306,26 @@ public sealed class Settings
     public bool Welcomed { get; set; } = true;
 
     /// <summary>For somebody new, until they have chosen: only the notch, and nothing that watches other apps.</summary>
-    public static Settings First() => new() { Welcomed = false, Off = [AiApps.Part], Dock = false, NotchAlerts = false, Copies = false, WinKey = false, AltTab = false };
+    /// <param name="given">What was picked in the setup. Without the notch in it, the notch never shows.</param>
+    public static Settings First(Parts? given = null) => new() { Welcomed = false, Notch = given?.Notch ?? true, Off = [AiApps.Part], Dock = false, NotchAlerts = false, Copies = false, WinKey = false, AltTab = false };
     public static bool Missing => !File.Exists(FilePath);
 
     static string FilePath => Paths.File("settings.json");
     public static Settings Load()
     {
-        try { if (File.Exists(FilePath)) return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new()).Mended(); }
+        try { if (File.Exists(FilePath)) return Read(File.ReadAllText(FilePath)) ?? new(); }
         catch (Exception ex) { Log.Write("Settings: " + ex.Message); }
         return new();
+    }
+    /// <summary>
+    /// Up to 0.9.0 the notch was always there, and both keys only worked with the dock. Whoever had switched the dock off
+    /// had Windows' own Start and Alt+Tab, and keeps them.
+    /// </summary>
+    internal static Settings? Read(string text)
+    {
+        var s = JsonSerializer.Deserialize<Settings>(text)?.Mended();
+        if (s is { Dock: false } && !text.Contains($"\"{nameof(Notch)}\":")) (s.WinKey, s.AltTab) = (false, false);
+        return s;
     }
     /// <summary>Whatever somebody wrote into the file by hand: nothing is missing, and every look is one there is.</summary>
     internal Settings Mended()

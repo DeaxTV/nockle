@@ -28,12 +28,10 @@ public sealed class DockWindow : Window
     /// <summary>In the order they were opened, so their previews don't swap places.</summary>
     readonly List<IntPtr> _opened = [];
     DesktopFocus? _focus;
-    KeyListener? _keys;
-    readonly Switcher _switcher;
+    readonly StartHost _host;
     readonly Badges _badges = new();
     BarWindow? _bar;
     readonly PanelHost _panels;
-    StartScreen? _start;
     long _menuShut;
     readonly Peek _peek = new();
     readonly DispatcherTimer _peekSoon = new();
@@ -52,11 +50,10 @@ public sealed class DockWindow : Window
     [DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool DeregisterShellHookWindow(IntPtr h);
 
-    public DockWindow(Settings settings)
+    public DockWindow(Settings settings, StartHost host)
     {
-        _settings = settings;
+        (_settings, _host) = (settings, host);
         _taskbar = new(settings);
-        _switcher = new(() => _open?.Read() ?? [], () => BarWindow.WithNotch) { Changed = Look };
         _panels = new(settings, () => _hwnd, true) { Changed = () => { Hush(); Refresh(); Look(); } };
         Card.Small(this, Skin.Dock);
         Title = "Dock";
@@ -94,7 +91,7 @@ public sealed class DockWindow : Window
         _peekSoon.Tick += (_, _) => { _peekSoon.Stop(); PeekNow(); };
         _sized.Tick += (_, _) => { _sized.Stop(); Place(); };
         _soon.Tick += (_, _) => { _soon.Stop(); Look(); };
-        _beat.Tick += (_, _) => { _keys?.Beat(); Look(); };
+        _beat.Tick += (_, _) => Look();
 
         SourceInitialized += (_, _) =>
         {
@@ -106,7 +103,6 @@ public sealed class DockWindow : Window
             _taskbar.Tuck();
             RegisterShellHookWindow(_hwnd);
             _focus = new();
-            ListenToKeys();
             ShowTopBar(_settings.TopBar);
         };
         Loaded += async (_, _) =>
@@ -117,17 +113,12 @@ public sealed class DockWindow : Window
             Look();
             CheckBin();
             _beat.Start();
-            await Task.Delay(4000);
-            _ = Task.Run(Backdrop.Now);
-            _ = OwnFiles.Renew();
-            await Task.WhenAll(_apps.All.Where(a => !AppSearch.IsExtra(a)).Select(a => AppIcons.For(a.Id))); // so Start opens with all of them
-            Card.Tidy();
+            _host.Warm();
         };
         _settings.Changed += SettingChanged;
         void Tock() { if (_view.Shown) Refresh(); }
         Local.Second += Tock;
         Closed += (_, _) => Local.Second -= Tock;
-        AppList.Launched = id => Dispatcher.BeginInvoke(() => { AppUse.Count(_settings.Opened, id); Save(); });
         Display.Changed += ScreenChanged;
         Display.Keep(this, Place);
         SystemEvents.SessionEnding += SessionEnding;
@@ -137,14 +128,12 @@ public sealed class DockWindow : Window
             _beat.Stop();
             _sized.Stop();
             _focus?.Dispose();
-            _keys?.Dispose();
-            _switcher.Key(SwitchKey.Stop);
             Display.Changed -= ScreenChanged;
             SystemEvents.SessionEnding -= SessionEnding;
             DeregisterShellHookWindow(_hwnd);
             _watching?.Cancel();
             _panels.Leave();
-            _start?.Close();
+            _host.Leave();
             _peekSoon.Stop();
             _peek.Close();
             _bar?.Close();
@@ -189,7 +178,7 @@ public sealed class DockWindow : Window
     List<string> Pins => _settings.DockApps ??= [];
     static string PathOf(DockItem folder) => folder.Id[DockFolder.Prefix.Length..];
     void Save() { try { _settings.Save(); } catch (IOException ex) { Log.Write("Dock settings: " + ex.Message); } }
-    void ScreenChanged() => Dispatcher.BeginInvoke(() => { _start?.Leave(); _panels.Leave(); ClosePeek(); Look(); });
+    void ScreenChanged() => Dispatcher.BeginInvoke(() => { _panels.Leave(); ClosePeek(); Look(); });
     void SessionEnding(object s, SessionEndingEventArgs e) => Dispatcher.Invoke(_taskbar.PutBack);
 
     // ---------- the time and the state of the PC ----------
@@ -201,7 +190,7 @@ public sealed class DockWindow : Window
         _panels.Leave();
         _bar?.Close();
         _bar = null;
-        if (on) (_bar = new(_settings) { Front = Front, Find = ToggleStart }).Show();
+        if (on) (_bar = new(_settings) { Front = Front, Find = _host.Toggle }).Show();
         else _ = Status.Watch(ShowStatus, (_watching = new()).Token);
         Refresh();
     }
@@ -209,8 +198,7 @@ public sealed class DockWindow : Window
     /// <summary>Something was switched on or off in the settings.</summary>
     void SettingChanged(string what)
     {
-        if (what is nameof(Settings.WinKey) or nameof(Settings.AltTab)) ListenToKeys();
-        else if (what == nameof(Settings.TopBar)) ShowTopBar(_settings.TopBar);
+        if (what == nameof(Settings.TopBar)) ShowTopBar(_settings.TopBar);
         else if (what == nameof(Settings.BarStyle)) { if (_bar != null) ShowTopBar(true); }
         else if (what == nameof(Settings.BarHides)) _bar?.Place();
         else if (what == Settings.LocalChanged) { Refresh(); _bar?.ShowTime(); }
@@ -234,11 +222,11 @@ public sealed class DockWindow : Window
     IntPtr OnMessage(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled)
     {
         // Explorer restarted, after a crash or an update, and brought a fresh taskbar with it.
-        if (m == TaskbarCreated) { Log.Write("The taskbar restarted"); _ = Again(); }
+        if (m == TaskbarCreated) { Log.Write("The taskbar restarted"); _ = Retake(); }
         // An app wants attention. Without a taskbar button to blink, its icon hops instead.
         if (m == ShellHook && w == 0x8006 && l != Native.GetForegroundWindow() && _calling.Add(l)) Call(l);
         return IntPtr.Zero;
-        async Task Again() { await Task.Delay(1500); if (IsVisible) { _taskbar.Tuck(); _room?.Forget(); Place(); _bar?.Place(true); } }
+        async Task Retake() { await Task.Delay(1500); if (IsVisible) { _taskbar.Tuck(); _room?.Forget(); Place(); _bar?.Place(true); } }
     }
 
     void Call(IntPtr window)
@@ -271,7 +259,7 @@ public sealed class DockWindow : Window
 
     // ---------- four times a second ----------
 
-    void Look()
+    internal void Look()
     {
         if (_open == null) return;
         Cinema.Look(_hwnd);
@@ -283,8 +271,8 @@ public sealed class DockWindow : Window
         _taskbar.KeepAway();
         ShowFront();
         if (_bar != null) _bar.Needed = !SettingsScreen.IsUp && BarView.NeededBy(_windows, (int)(BarView.Reach * Scale), Display.Area);
-        bool free = !Cinema.On && !UninstallScreen.InFront && !WelcomeScreen.InFront && !_switcher.IsUp;
-        if (_view.Hovered || _view.Dragging || _menuOpen || _panels.IsOpen || _peek.IsOpen || _start != null || SettingsScreen.IsUp || !Blocked()) _keepUntil = Later(_keepUntil, DateTime.Now.AddMilliseconds(350));
+        bool free = !Cinema.On && !UninstallScreen.InFront && !WelcomeScreen.InFront && !_host.Switching;
+        if (_view.Hovered || _view.Dragging || _menuOpen || _panels.IsOpen || _peek.IsOpen || _host.IsUp || SettingsScreen.IsUp || !Blocked()) _keepUntil = Later(_keepUntil, DateTime.Now.AddMilliseconds(350));
         if (!free) { _panels.Leave(); ClosePeek(); }
         else if (_peek.IsOpen) ShowPeek(_view.Items.Find(i => i.Id == _peek.Id && !i.Leaving));
         _view.EdgeOn = free;
@@ -377,45 +365,17 @@ public sealed class DockWindow : Window
         Refresh();
     }
 
-    // ---------- our own Start ----------
+    // ---------- for Start, which stays below the dock ----------
 
-    void ListenToKeys()
-    {
-        _keys?.Dispose();
-        _keys = !_settings.WinKey && !_settings.AltTab ? null : new(
-            _settings.WinKey ? () => Dispatcher.BeginInvoke(DispatcherPriority.Send, ToggleStart) : null,
-            _settings.AltTab ? k => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => _switcher.Key(k)) : null);
-    }
-
-    async void ToggleStart()
-    {
-        if (_start != null) { _start.Leave(); return; }
-        _panels.Leave();
-        SettingsScreen.Shut(true);
-        var apps = await AppList.Shared;
-        if (_start != null) return;
-        var s = _start = new(_settings, apps, _hwnd, () => { Refresh(); Look(); }, Uninstall);
-        s.Gone = () => { if (_start == s) _start = null; Look(); };
-        IntPtr[] above = [_hwnd, .. BarWindow.WithNotch];
-        foreach (var h in above) Native.KeepOnTop(h);
-        s.Behind = () => Native.Lowest(above);
-        s.MenuOpen = () => _menuOpen || Environment.TickCount64 - _menuShut < 300;
-        s.Show();
-    }
-
-    void Uninstall(AppInfo a) => UninstallScreen.Open(a, _apps!, async () =>
-    {
-        await _apps!.Renew(true);
-        if (_apps.ById(a.Id) is { Gone: false }) return; // Windows still lists it
-        _settings.Opened.Remove(a.Id);
-        _settings.Other.Remove(a.Id);
-        Pins.Remove(a.Id);
-        Save();
-        Refresh();
-    }, BinForLanding);
+    internal IntPtr Handle => _hwnd;
+    /// <summary>Also a moment afterwards: the click that shuts it is still on its way.</summary>
+    internal bool MenuUp => _menuOpen || Environment.TickCount64 - _menuShut < 300;
+    internal void LeavePanels() => _panels.Leave();
+    /// <summary>What is kept in the dock has changed.</summary>
+    internal void Again() { Refresh(); Look(); }
 
     /// <summary>The dock comes up to catch the bin of the uninstall screen. Says where its own bin is.</summary>
-    Point? BinForLanding()
+    internal Point? BinForLanding()
     {
         if (_view.Items.Find(i => i.Kind == DockKind.Bin && !i.Leaving) is not { } bin) return null;
         _keepUntil = DateTime.Now.AddMilliseconds(UninstallView.Landing + 1100);
@@ -460,11 +420,11 @@ public sealed class DockWindow : Window
     void Click(DockItem i)
     {
         ClosePeek();
-        if (i.Kind == DockKind.Start) { ToggleStart(); return; } // also shuts the settings
+        if (i.Kind == DockKind.Start) { _host.Toggle(); return; } // also shuts the settings
         // Start must not give the focus back to the app from before: only who has it may pass it on to the one you clicked.
-        bool overStart = _start != null || SettingsScreen.IsUp;
+        bool overStart = _host.IsUp || SettingsScreen.IsUp;
         SettingsScreen.Shut(i.Kind is not (DockKind.Status or DockKind.Folder));
-        _start?.Leave(i.Kind is not (DockKind.Status or DockKind.Folder));
+        _host.Leave(i.Kind is not (DockKind.Status or DockKind.Folder));
         if (overStart) StartView.AllowFront();
         double middle = Left + _fit * _view.MiddleOf(i);
         if (i.Id == "apps" && !Display.Is11) { int x = (int)(middle * Scale), y = (int)((Display.Bottom - DockView.PillH - 2 * DockView.Gap) * Scale); Task.Run(() => Panels.Guarded("Background apps", () => Tray.ShowTheirs(x, y))); return; }
@@ -535,7 +495,7 @@ public sealed class DockWindow : Window
             Add("Keep in dock", () => { if (!Pins.Remove(i.Id)) Pins.Add(i.Id); Save(); Refresh(); }, i.Pinned);
             if (i.Windows.Count > 0) Add(i.Windows.Count == 1 ? "Close" : $"Close all {i.Windows.Count} windows", () => { foreach (var w in i.Windows) Native.PostMessageW(w.Handle, 0x10, 0, 0); });
         }
-        Add("Settings", () => { _start?.Leave(true); SettingsScreen.Open(_settings); });
+        Add("Settings", () => { _host.Leave(true); SettingsScreen.Open(_settings); });
         menu.Closed += (_, _) =>
         {
             if (_menu != menu) return; // the next one is already open

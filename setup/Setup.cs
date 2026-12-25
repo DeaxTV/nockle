@@ -15,6 +15,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
+using NockleApp;
 
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
@@ -143,6 +144,16 @@ namespace NockleSetup
         /// <summary>Through the desktop, so that it never gets the rights of an administrator from this program.</summary>
         public static void Start() { using (Process.Start(new ProcessStartInfo("explorer.exe", "\"" + Exe + "\"") { UseShellExecute = false })) { } }
 
+        /// <summary>Notes, shelf and settings from before are here, so there is nothing to ask.</summary>
+        public static bool Known { get { return File.Exists(Path.Combine(Data, "settings.json")); } }
+
+        /// <summary>Leaves what was picked for Nockle's first start.</summary>
+        public static void Keep(Parts picked)
+        {
+            Directory.CreateDirectory(Data);
+            File.WriteAllText(Path.Combine(Data, Parts.FileName), picked.ToString());
+        }
+
         // ---------- removing ----------
 
         public static void Remove(bool dataToo)
@@ -218,10 +229,12 @@ namespace NockleSetup
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperationW(ref FILEOP op);
     }
 
-    /// <summary>One small card, in the look of the notch.</summary>
+    /// <summary>One card, in the look of the notch. It is large while you pick the parts, and small for everything else.</summary>
     public sealed class Card : Window
     {
-        readonly StackPanel _page = new StackPanel { Margin = new Thickness(0, 58, 0, 0) }; // from the top, so that the icon stays where it is
+        readonly StackPanel _page = new StackPanel();
+        readonly Border _card;
+        Parts _parts; // null when there is nothing to pick
         bool _busy;
 
         static Brush White(byte a) { var b = new SolidColorBrush(Color.FromArgb(a, 255, 255, 255)); b.Freeze(); return b; }
@@ -234,8 +247,10 @@ namespace NockleSetup
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Width = 480;
-            Height = 440;
+            // The window is as large as the card ever gets, and what is around the card lets clicks through.
+            double wide = remove ? 480 : 960, high = remove ? 440 : 560, fits = Math.Min(1, Math.Min(SystemParameters.WorkArea.Width / wide, SystemParameters.WorkArea.Height / high));
+            Width = wide * fits;
+            Height = high * fits;
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
             Icon = Picture(32);
             UseLayoutRounding = true;
@@ -247,11 +262,11 @@ namespace NockleSetup
             close.MouseLeave += (s, e) => close.Background = White(1);
             close.MouseLeftButtonDown += (s, e) => e.Handled = true;
             close.MouseLeftButtonUp += (s, e) => Leave();
-            Content = new Border
+            Content = _card = new Border
             {
-                Margin = new Thickness(20), CornerRadius = new CornerRadius(30), Background = Brushes.Black, BorderBrush = White(0x38), BorderThickness = new Thickness(1),
+                Width = 440, Height = 400, LayoutTransform = new ScaleTransform(fits, fits), CornerRadius = new CornerRadius(30), Background = Brushes.Black, BorderBrush = White(0x38), BorderThickness = new Thickness(1),
                 Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 26, ShadowDepth = 5, Direction = 270, Opacity = 0.4 },
-                Child = new Grid { Children = { _page, close } },
+                Child = new Grid { ClipToBounds = true, Children = { _page, close } },
             };
             MouseLeftButtonDown += (s, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
             KeyDown += (s, e) => { if (e.Key == Key.Escape) Leave(); };
@@ -279,13 +294,40 @@ namespace NockleSetup
 
         void Show(string title, string line, params UIElement[] rest)
         {
-            _page.Children.Clear();
+            Turn(440, 400, 58); // from the top, so that the icon stays where it is
             var icon = new Image { Source = Picture(256), Width = 92, Height = 92 };
             RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
             _page.Children.Add(icon);
             _page.Children.Add(new TextBlock { Text = title, FontSize = 25, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 20, 0, 0) });
             _page.Children.Add(new TextBlock { Text = line, FontSize = 14.5, Foreground = White(0xB0), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 376, Margin = new Thickness(0, 7, 0, 0) });
             foreach (var r in rest) _page.Children.Add(r);
+        }
+
+        /// <summary>A new page, and the card grows or shrinks to its size.</summary>
+        void Turn(double wide, double high, double top)
+        {
+            _page.Children.Clear();
+            _page.Margin = new Thickness(0, top, 0, 0);
+            if (_card.Width == wide || !IsLoaded) { _card.Width = wide; _card.Height = high; return; }
+            PartsPage.Glide(_card, WidthProperty, wide, 420, false);
+            PartsPage.Glide(_card, HeightProperty, high, 420, false);
+            _page.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(420)));
+        }
+
+        /// <summary>Somebody new picks what Nockle is to have.</summary>
+        void Pick()
+        {
+            Turn(920, 520, 34);
+            if (_parts == null) _parts = new Parts();
+            var go = Press("Install", true, Install);
+            Action any = () => { go.IsEnabled = _parts.Any; go.Opacity = go.IsEnabled ? 1 : 0.4; };
+            any();
+            var row = Row(go);
+            row.Margin = new Thickness(0, 38, 0, 0);
+            _page.Children.Add(new TextBlock { Text = "What would you like?", FontSize = 25, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center });
+            _page.Children.Add(new TextBlock { Text = "You can change it at any time in the settings.", FontSize = 14.5, Foreground = White(0xB0), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 32) });
+            _page.Children.Add(new PartsPage(_parts, any) { HorizontalAlignment = HorizontalAlignment.Center });
+            _page.Children.Add(row);
         }
 
         static StackPanel Row(params UIElement[] all)
@@ -315,7 +357,8 @@ namespace NockleSetup
         {
             string no = Work.Unfit(), had = Work.Installed();
             if (no != null) Show("Nockle", no, Row(Press("Close", true, Leave)));
-            else if (had == null) Show("Nockle", "A notch and a dock for your PC.", Row(Press("Install", true, Install)), Small("Only for you, so no administrator is needed."));
+            else if (had == null && !Work.Known) Pick();
+            else if (had == null) Show("Welcome back", "Your notes, shelf and settings are still here.", Row(Press("Install", true, Install)));
             else if (had == Work.Version) Show("Nockle is already here", "Installing it again keeps your notes, shelf and settings.", Row(Press("Install again", true, Install)));
             else if (Newer(had)) Show("A newer Nockle is here", "Version " + had + " is installed. This setup has " + Work.Version + ".", Row(Press("Close", true, Leave)));
             else Show("Update Nockle", "Version " + Work.Version + " replaces " + had + ". Your notes and settings stay.", Row(Press("Update", true, Install)));
@@ -323,14 +366,12 @@ namespace NockleSetup
 
         static bool Newer(string had) { Version v; return Version.TryParse(had, out v) && v > new Version(Work.Version); }
 
-        static TextBlock Small(string text) { return new TextBlock { Text = text, FontSize = 12.5, Foreground = White(0x80), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) }; }
-
         async void Install()
         {
             var fill = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
             Show(Work.Installed() == null ? "Installing" : "Updating", "This takes a few seconds.", new Border { Width = 230, Height = 6, CornerRadius = new CornerRadius(3), Background = White(0x28), Margin = new Thickness(0, 45, 0, 17), Child = fill });
             Action<double> at = v => Dispatcher.BeginInvoke(new Action(() => fill.BeginAnimation(WidthProperty, new DoubleAnimation(230 * v, TimeSpan.FromMilliseconds(260)))));
-            if (!await Try(() => Work.Install(at), Install)) return;
+            if (!await Try(() => { Work.Install(at); if (_parts != null) Work.Keep(_parts); }, Install)) return;
             await Task.Delay(450);
             Work.Start(); // its first start goes on from here
             Leave();

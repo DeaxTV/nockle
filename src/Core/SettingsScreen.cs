@@ -151,10 +151,13 @@ public sealed class SettingsView : Grid
         _looks = Link("Looks", "glass", _look, () => Open(LooksPart));
         _local = Link("Time and weather", "local", new(), () => Open(LocalPart));
         _extensions = Link("Extensions", "extensions", _on, () => Open(Extension.Page));
-        _lookNow = () => (_look.Text, _on.Text) = (Outfit.Of(s.Look).Name, Extension.Count(s));
+        _lookNow = () => (_look.Text, _on.Text, _extensions!.IsEnabled, _extensions.Opacity) = (Outfit.Of(s.Look).Name, s.Notch ? Extension.Count(s) : "", s.Notch, s.Notch ? 1 : 0.38);
         _lookNow();
         var show = new SettingRow("Show the dock", "dock", () => s.Dock, on => { dock(on); Refresh(); });
         var up = new SettingRow("Start with Windows", "power", startsUp ?? (() => Startup.On), startUp ?? (on => Startup.On = on));
+
+        var notch = Group("Notch", Row("Show the notch", "floating", nameof(Settings.Notch), () => s.Notch, on => s.Notch = on));
+        ((StackPanel)((Border)notch.Children[1]).Child).Children.Add(_extensions);
 
         var left = Column(
             Box("Look", new StackPanel { Children = { _looks, _local } }),
@@ -164,10 +167,10 @@ public sealed class SettingsView : Grid
                 Row("Show the top bar", "topbar", nameof(Settings.TopBar), () => s.TopBar, on => s.TopBar = on, () => s.Dock, setup: () => { Open(LooksPart); (Page as LooksView)?.Deeper(true); }),
                 Row("Hide the bar when a window needs it", "barhides", nameof(Settings.BarHides), () => s.BarHides, on => s.BarHides = on, () => s.Dock, () => s.TopBar)));
         var right = Column(
-            Box("In the notch", _extensions),
+            notch,
             Group("Keyboard",
-                Row("Windows key opens our Start", "winkey", nameof(Settings.WinKey), () => s.WinKey, on => s.WinKey = on, () => s.Dock),
-                Row("Alt+Tab with large pictures", "alttab", nameof(Settings.AltTab), () => s.AltTab, on => s.AltTab = on, () => s.Dock)));
+                Row("Windows key opens our Start", "winkey", nameof(Settings.WinKey), () => s.WinKey, on => s.WinKey = on),
+                Row("Alt+Tab with large pictures", "alttab", nameof(Settings.AltTab), () => s.AltTab, on => s.AltTab = on)));
         right.Children.Add(Group($"Nockle {Updates.Mine}", up,
                 Row("Tell me about new versions", "updates", nameof(Settings.Updates), () => s.Updates, on => s.Updates = on)));
         _keep = Link("Back up and start over", "backup", new(), () => Open(BackupPart));
@@ -309,7 +312,7 @@ public sealed class SettingsView : Grid
         if (k == Key.Escape) { if (_pages.Count > 0) Back(); else Done(); return true; }
         if (_pages.Count > 0) return Page is ExtensionsView x && x.Press(k);
         if (k is not (Key.Up or Key.Down)) return false; // Tab and Space work by themselves
-        List<Control> on = [_looks, _local, _extensions, .. Rows.Where(r => r.IsEnabled && r.Visibility == Visibility.Visible), _keep];
+        List<Control> on = [.. new Control[] { _looks, _local, _extensions }.Where(c => c.IsEnabled), .. Rows.Where(r => r.IsEnabled && r.Visibility == Visibility.Visible), _keep];
         int at = on.FindIndex(r => r.IsKeyboardFocused);
         on[at < 0 ? 0 : Math.Clamp(at + (k == Key.Down ? 1 : -1), 0, on.Count - 1)].Focus();
         return true;

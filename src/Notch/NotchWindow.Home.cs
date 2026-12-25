@@ -91,7 +91,7 @@ public partial class NotchWindow
     }
 
     /// <summary>A card goes with its part.</summary>
-    bool Available(Widget w) => _settings.Has(w.Id switch { "crew" => AiApps.Part, "note" => "notes", _ => w.Id });
+    bool Available(Widget w) => _settings.Shows(w.Id switch { "crew" => AiApps.Part, "note" => "notes", _ => w.Id });
     List<Widget> OnBoard()
     {
         List<Widget> on = [.. _settings.Home.Select(id => _widgets.FirstOrDefault(w => w.Id == id)).OfType<Widget>().Distinct().Where(Available)];
@@ -241,7 +241,7 @@ public partial class NotchWindow
 
     async void RefreshWeather()
     {
-        if (_settings.Place is not { } place || !_settings.Has("weather") || !_settings.Home.Contains("weather") || _askingWeather || DateTime.Now - _weatherAt < TimeSpan.FromMinutes(30)) return;
+        if (_settings.Place is not { } place || !_settings.Shows("weather") || !_settings.Home.Contains("weather") || _askingWeather || DateTime.Now - _weatherAt < TimeSpan.FromMinutes(30)) return;
         _askingWeather = true;
         try { ShowWeather(await Weather.Get(place)); _weatherAt = DateTime.Now; }
         catch (Exception ex)
@@ -527,6 +527,6 @@ public partial class NotchWindow
     void WatchScreenshots()
     {
         _screenshots?.Dispose();
-        _screenshots = !_settings.Screenshots || !_settings.Has("shelf") ? null : new ScreenshotWatcher(path => Dispatcher.BeginInvoke(() => Try("Couldn't keep the screenshot", () => ShotTaken(path))));
+        _screenshots = !_settings.Screenshots || !_settings.Shows("shelf") ? null : new ScreenshotWatcher(path => Dispatcher.BeginInvoke(() => Try("Couldn't keep the screenshot", () => ShotTaken(path))));
     }
 }

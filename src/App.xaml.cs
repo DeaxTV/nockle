@@ -5,18 +5,19 @@ namespace NockleApp;
 
 public partial class App : Application
 {
-    const string QuitSignal = "NockleApp.Quit", WelcomeSignal = "NockleApp.Welcome";
+    const string QuitSignal = "NockleApp.Quit", WelcomeSignal = "NockleApp.Welcome", SettingsSignal = "NockleApp.Settings";
     Mutex? _single;
-    EventWaitHandle? _quit, _welcome;
+    EventWaitHandle? _quit, _welcome, _show;
     static DockWindow? _dock;
+    static StartHost? _host;
 
     /// <summary>Turns the dock on or off. Closing it also puts the taskbar back.</summary>
     public static void ShowDock(Settings settings, bool on)
     {
         settings.Dock = on;
         settings.Save();
-        if (!on) { _dock?.Close(); _dock = null; }
-        else if (_dock == null) (_dock = new(settings)).Show();
+        if (!on) CloseDock();
+        else if (_dock == null) (_host!.Dock = _dock = new(settings, _host)).Show();
     }
 
     /// <summary>Quits properly and starts again.</summary>
@@ -27,7 +28,10 @@ public partial class App : Application
     }
 
     /// <summary>Closes it without forgetting that it was on.</summary>
-    public static void CloseDock() { _dock?.Close(); _dock = null; }
+    static void CloseDock() { _dock?.Close(); _dock = null; if (_host != null) _host.Dock = null; }
+
+    /// <summary>Everything besides the notch, when Nockle quits.</summary>
+    public static void Leave() { CloseDock(); _host?.Stop(); }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -46,7 +50,13 @@ public partial class App : Application
         if (tryOut && EventWaitHandle.TryOpenExisting(WelcomeSignal, out var up)) { up.Set(); Shutdown(); return; }
 
         _single = new Mutex(true, "NockleApp.SingleInstance", out bool first);
-        if (!first) { Shutdown(); return; }
+        if (!first)
+        {
+            // It runs already. Without the notch and the dock, this is how you get to the settings.
+            if (EventWaitHandle.TryOpenExisting(SettingsSignal, out var there)) there.Set();
+            Shutdown();
+            return;
+        }
 
         // One broken feature must not take the whole notch down.
         DispatcherUnhandledException += (_, a) => { Log.Write("UI error: " + a.Exception); a.Handled = true; };
@@ -56,16 +66,19 @@ public partial class App : Application
         Log.NoteWindowsVersion();
         Menus.Watch();
         try { Backup.Adopt(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Settings to bring back: " + ex.Message); }
-        if (Settings.Missing) Settings.First().Save();
+        if (Settings.Missing) Settings.First(Choices.Given()).Save();
         var notch = new NotchWindow();
         Local.Use(notch.Prefs);
         Daylight.Watch(notch.Prefs);
         Display.Watch(notch.Prefs.Screen);
         notch.Show();
+        _host = new(notch.Prefs);
         _quit = new(false, EventResetMode.AutoReset, QuitSignal);
         ThreadPool.RegisterWaitForSingleObject(_quit, (_, _) => Dispatcher.BeginInvoke(notch.Quit), null, -1, true);
         _welcome = new(false, EventResetMode.AutoReset, WelcomeSignal);
         ThreadPool.RegisterWaitForSingleObject(_welcome, (_, _) => Dispatcher.BeginInvoke(() => WelcomeScreen.Open(notch.Prefs, notch.Prefs.Welcomed)), null, -1, false);
+        _show = new(false, EventResetMode.AutoReset, SettingsSignal);
+        ThreadPool.RegisterWaitForSingleObject(_show, (_, _) => Dispatcher.BeginInvoke(() => { if (!WelcomeScreen.IsUp) SettingsScreen.Open(notch.Prefs); }), null, -1, false);
         try
         {
             if (notch.Prefs.Dock) ShowDock(notch.Prefs, true);

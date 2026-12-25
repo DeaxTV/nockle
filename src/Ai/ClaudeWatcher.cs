@@ -32,6 +32,7 @@ public sealed class ClaudeWatcher(params string[] folders) : Watcher
                 using var fs = Open(f);
                 using var doc = JsonDocument.Parse(fs);
                 var o = doc.RootElement;
+                if (T3Watcher.Works && Str(o, "entrypoint") == "t3-code") continue; // shown as T3 Code's
                 int pid = o.GetProperty("pid").GetInt32();
                 if (checkAlive && (!Native.IsAlive(pid) || LimitsReader.IsOurs(pid))) continue;
                 var mood = Str(o, "status") switch

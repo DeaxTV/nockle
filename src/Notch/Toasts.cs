@@ -233,10 +233,11 @@ public sealed class PopUps : IDisposable
     async Task<ToastAnswer?> Hold(IntPtr h, Toast t)
     {
         if (await Task.Run(() => ToastHands.Find(h, t)) is not var (buttons, chosen)) return null;
+        long found = Environment.TickCount64;
         bool There() => Panels.IsWindowVisible(h) && !Waiting(h);
         return new(buttons, t.Choices, chosen, There, async (button, choice) =>
         {
-            if (await Task.Run(() => ToastHands.Press(h, t, button, choice))) return true;
+            if (await Task.Run(() => ToastHands.Press(h, t, button, choice, found))) return true;
             Log.Write("Notifications: a button couldn't be pressed");
             if (!There()) return false;
             GiveBack(h); // it can be answered there

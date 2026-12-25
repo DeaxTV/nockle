@@ -11,7 +11,7 @@ namespace NockleApp;
 public partial class NotchWindow
 {
     /// <summary>Everything on screen that belongs to one AI.</summary>
-    sealed record AgentView(Critter Mini, Critter Home, TextBlock HomeWord, UsedBar[] HomeBars, Critter Big, Critter Small, TextBlock Word, Border Chip, WeekView? Use, DialView[] Dials, FrameworkElement Tiles, TileView[] Tile);
+    sealed record AgentView(Critter Mini, Critter Home, TextBlock HomeWord, UsedBar[] HomeBars, Critter Big, Critter Small, TextBlock Word, Border Chip, WeekView? Use, WeekView? Time, DialView[] Dials, FrameworkElement Tiles, TileView[] Tile);
     /// <summary>For one without limits: its last 7 days.</summary>
     sealed record WeekView(FrameworkElement All, WeekBars Bars, TextBlock Total);
     sealed record DialView(FrameworkElement All, FrameworkElement Rings, WeekView Week, UsedDial Dial, TextBlock Number, TextBlock Lock, TextBlock Caption, TextBlock Name, Ellipse Busy, Border Pill);
@@ -56,13 +56,13 @@ public partial class NotchWindow
     /// <summary>Which apps are installed takes a second to find out, and can change while Nockle runs.</summary>
     async void FindAis()
     {
-        if (!_settings.Has(AiApps.Part)) return; // off means that nobody looks
+        if (!_settings.Shows(AiApps.Part)) return; // off means that nobody looks
         try
         {
             var apps = await AppList.Shared;
             AiApps.Apps = apps;
             var now = await Task.Run(() => AiApps.All(_settings).Where(k => AiApps.IsOn(_settings, k)).Select(k => k.Id).ToList());
-            if (_settings.Has(AiApps.Part) && !now.SequenceEqual(_crew.Select(a => a.Kind!.Id))) RebuildCrew();
+            if (_settings.Shows(AiApps.Part) && !now.SequenceEqual(_crew.Select(a => a.Kind!.Id))) RebuildCrew();
         }
         catch (Exception ex) { Log.Write("AI apps: " + ex.Message); }
     }
@@ -114,16 +114,24 @@ public partial class NotchWindow
             if (use != null) dialRow.Children.Add(use.All);
             CrewStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(wide[i], GridUnitType.Star) });
             if (i < _crew.Length - 1) CrewStage.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
-            CrewStage.Children.Add(Clickable(new DockPanel { Children = { who, dialRow }, HorizontalAlignment = HorizontalAlignment.Stretch }, new Thickness(13, 0, 9, 0), 0, i * 2, () => { if (a.Basic) OpenApp(a); else OpenDetail(n); }, big));
+            CrewStage.Children.Add(Clickable(new DockPanel { Children = { who, dialRow }, HorizontalAlignment = HorizontalAlignment.Stretch }, new Thickness(13, 0, 9, 0), 0, i * 2, () => { if (a.OnlyOpen) OpenApp(a); else OpenDetail(n); }, big));
 
             // Detail: one tile for each account, with exact numbers.
             var tiles = a.Accounts.Select(MakeTile).ToArray();
             // Equal tiles that share the full height, so the space above and below them always matches.
             var column = new UniformGrid { Columns = 1, Margin = new Thickness(0, -3, 0, -3) };
             for (int k = 0; k < tiles.Length; k++) column.Children.Add(TileCard(tiles[k], a.Accounts.Length > 1));
+            WeekView? time = null;
+            if (a.Basic && !a.OnlyOpen)
+            {
+                var t = MakeTile(new("", () => Limits.Unknown));
+                foreach (var x in new[] { t.Hours.Row, t.Week.Row, t.Problem }) Show(x, false);
+                column.Children.Add(TileCard(t, false));
+                time = t.Days;
+            }
             DetailAccounts.Children.Add(new Glider { Upright = true, Child = column });
 
-            _views.Add(new(mini, home, homeWord, homeBars, big, small, word, chip, use, dials, (FrameworkElement)DetailAccounts.Children[i], tiles));
+            _views.Add(new(mini, home, homeWord, homeBars, big, small, word, chip, use, time, dials, (FrameworkElement)DetailAccounts.Children[i], tiles));
         }
         Show(CrewEmpty, _crew.Length == 0);
         ShowCrew();
@@ -283,6 +291,7 @@ public partial class NotchWindow
             {
                 use.Bars.Days = _use.Week(a.Kind!.Id, DateTime.Now);
                 use.Total.Text = Span(use.Bars.Days.Sum());
+                if (v.Time is { } time) (time.Bars.Days, time.Total.Text) = (use.Bars.Days, use.Total.Text);
                 use.All.ToolTip = $"How long {a.Name} was in front. It doesn't tell its limits, so Nockle counts this itself, on this PC only.";
             }
 

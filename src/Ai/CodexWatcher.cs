@@ -33,7 +33,11 @@ public sealed class CodexWatcher(params string[] folders) : Watcher
         long since = new DateTimeOffset(startedUtc, TimeSpan.Zero).ToUnixTimeMilliseconds();
         List<string[]> rows;
         using (var s = new Sqlite(db))
-            rows = s.Query($"select id, rollout_path, coalesce(name, ''), cwd, updated_at_ms from threads where archived = 0 and source not like '%subagent%' and updated_at_ms >= {since} order by updated_at_ms desc limit 12");
+        {
+            // Older ones don't note who started a session.
+            string mine = T3Watcher.Works && s.Query("pragma table_info(threads)").Any(c => c[1] == "originator") ? "and coalesce(originator, '') <> 'T3 Code' " : "";
+            rows = s.Query($"select id, rollout_path, coalesce(name, ''), cwd, updated_at_ms from threads where archived = 0 and source not like '%subagent%' and updated_at_ms >= {since} {mine}order by updated_at_ms desc limit 12");
+        }
         foreach (var r in rows)
         {
             var changed = DateTimeOffset.FromUnixTimeMilliseconds(long.TryParse(r[4], out long ms) ? ms : 0);

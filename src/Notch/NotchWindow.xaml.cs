@@ -84,6 +84,7 @@ public partial class NotchWindow : Window
             _hwnd = new WindowInteropHelper(this).Handle;
             Native.MakeOverlay(_hwnd);
             Place();
+            if (!_settings.Notch) (_away, _slide.Y) = (true, -WindowOpenH); // never seen
         };
         Loaded += (_, _) =>
         {
@@ -96,6 +97,7 @@ public partial class NotchWindow : Window
             WatchCopies();
             RefreshWeather();
             ShowParts();
+            if (_away) Hide();
         };
         Closed += (_, _) => { _use.Save(); foreach (var t in new[] { _beat, _hoverIn, _hoverOut, _saveNote, _statusOff, _liveTick }) t.Stop(); };
         Display.Keep(this, Place);
@@ -174,6 +176,9 @@ public partial class NotchWindow : Window
     {
         Cinema.Look(_hwnd);
         MakeWay();
+        if (++_beats > 120 && _beats % 20 == 0) { Updates.Look(_settings); if (_settings.Notch && Power.Away() < TimeSpan.FromSeconds(20)) TellAboutUpdate(); } // not right at the start
+        if (_beats % 6 == 0) _popUps?.Check();
+        if (!_settings.Notch) return; // nothing of it is there
         if (IsVisible && !_open) Native.KeepOnTop(_hwnd);
 
         // Nobody is watching, or the battery is paying for it: move less.
@@ -192,8 +197,6 @@ public partial class NotchWindow : Window
         RefreshLimits();
         if (!_onStage) _use.Look(_crew);
         RefreshWeather();
-        if (++_beats % 6 == 0) _popUps?.Check();
-        if (_beats > 120 && _beats % 20 == 0) { Updates.Look(_settings); if (Power.Away() < TimeSpan.FromSeconds(20)) TellAboutUpdate(); } // not right at the start
         if (_beats % 240 == 0 && Power.Away() < TimeSpan.FromMinutes(5)) FindAis(); // every two minutes: one may have come or gone
     }
     int _beats;
@@ -204,10 +207,10 @@ public partial class NotchWindow : Window
     /// <summary>How far down it reaches.</summary>
     internal double Deep => Isle.ActualHeight + Skin.Gap;
 
-    /// <summary>Slides away while an app fills the screen, unless you are using it, and back in afterwards.</summary>
+    /// <summary>Slides away while an app fills the screen, unless you are using it, or when it is switched off, and back in afterwards.</summary>
     void MakeWay()
     {
-        bool away = Cinema.On && !_open && !_onStage;
+        bool away = (Cinema.On || !_settings.Notch) && !_open && !_onStage;
         if (away == _away) return;
         _away = away;
         if (away) { Motion.To(_slide, TranslateTransform.YProperty, -BarWindow.Far, Cinema.Out, then: () => { if (_away) Hide(); }); return; }
@@ -429,14 +432,18 @@ public partial class NotchWindow : Window
             else if (what == Settings.AisChanged) RebuildCrew();
             else if (what == nameof(Settings.Place)) PlaceChanged();
             else if (what == Settings.LocalChanged) { Local.Tick(); ShowClock(); ShowDegrees(); }
-            else if (what == nameof(Settings.Off))
+            else if (what is nameof(Settings.Off) or nameof(Settings.Notch))
             {
-                if (!_settings.Has("timer") && _timer.Running) StopTimer(this, new());
+                if (!_settings.Shows("timer") && _timer.Running) StopTimer(this, new());
                 RebuildCrew();
                 FindAis();
                 WatchMusic();
                 WatchScreenshots();
                 ShowParts();
+                if (what == nameof(Settings.Off)) return;
+                WatchPopUps();
+                WatchCopies();
+                MakeWay();
             }
         };
     }
@@ -446,7 +453,7 @@ public partial class NotchWindow : Window
     {
         _media?.Dispose();
         _media = null;
-        if (!_settings.Has("music")) { ShowMedia(null); return; }
+        if (!_settings.Shows("music")) { ShowMedia(null); return; }
         var m = _media = new();
         m.Start(song => Dispatcher.BeginInvoke(() => { if (_media == m) ShowMedia(song); }));
     }
@@ -454,9 +461,9 @@ public partial class NotchWindow : Window
     /// <summary>Only the tabs of parts that are on.</summary>
     void ShowParts()
     {
-        Show(TabCrew, _settings.Has(AiApps.Part));
-        Show(TabShelf, _settings.Has("shelf"));
-        Show(TabNotes, _settings.Has("notes"));
+        Show(TabCrew, _settings.Shows(AiApps.Part));
+        Show(TabShelf, _settings.Shows("shelf"));
+        Show(TabNotes, _settings.Shows("notes"));
         if (AllTabs[_tab].Visibility != Visibility.Visible) TabHome.IsChecked = true;
         ShowHome();
         Dispatcher.BeginInvoke(() => MovePill(false), DispatcherPriority.Loaded);
@@ -470,7 +477,7 @@ public partial class NotchWindow : Window
     internal void Quit()
     {
         SaveNote();
-        App.CloseDock();
+        App.Leave();
         _popUps?.Dispose();
         foreach (var a in _crew) a.Watcher.Dispose();
         _media?.Dispose();

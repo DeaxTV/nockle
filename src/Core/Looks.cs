@@ -110,7 +110,7 @@ public sealed class Desk : FrameworkElement
 
     static void Scene(DrawingContext dc, ImageSource? wall)
     {
-        if (wall == null) { TinyScreen.Scene(dc, W, H); return; }
+        if (wall == null) { PartsPicture.Scene(dc, W, H); return; }
         double k = Math.Max(W / wall.Width, H / wall.Height), w = wall.Width * k, h = wall.Height * k;
         dc.DrawImage(wall, new((W - w) / 2, (H - h) / 2, w, h));
     }
