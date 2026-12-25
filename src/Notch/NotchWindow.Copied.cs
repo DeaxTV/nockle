@@ -41,11 +41,11 @@ public partial class NotchWindow
 
     Border CopyCard(Copied c)
     {
-        var x = new Button { Content = "✕", FontSize = 10, Style = (Style)FindResource("Flat"), Width = 20, Height = 20, Padding = new(0), Margin = new(6), Background = Hex(0x3A, 0x3A, 0x42), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Hidden, ToolTip = "Forget this" };
+        var x = new Button { Content = "✕", FontSize = 10, Style = (Style)FindResource("Flat"), Width = 20, Height = 20, Padding = new(0), Margin = new(6), Background = Skin.Notch["Small"], HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Hidden, ToolTip = "Forget this" };
         x.Click += (_, _) => { _copies.Remove(c); ShowCopied(); };
         UIElement face = c.Text != null
             ? new TextBlock { Text = Snippet(c.Text), FontSize = 12.5, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 56, Margin = new(13, 11, 13, 0), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Top }
-            : new Border { CornerRadius = new(15), Background = new ImageBrush(c.Small) { Stretch = Stretch.UniformToFill } };
+            : Rounded(new() { Background = new ImageBrush(c.Small) { Stretch = Stretch.UniformToFill } }, 15);
         var card = NoteTile(new Grid { Children = { face, x } }, (Brush)FindResource("CardHover"));
         card.MouseEnter += (_, _) => x.Visibility = Visibility.Visible;
         card.MouseLeave += (_, _) => x.Visibility = Visibility.Hidden;

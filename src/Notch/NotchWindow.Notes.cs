@@ -13,22 +13,25 @@ public partial class NotchWindow
     List<Note> _noteList = [];
     Note? _note; // the one on the sheet, or null while the wall is showing
 
-    static readonly (Color, Color)[] Papers =
-    [
-        (Color.FromRgb(0x4A, 0x36, 0x1C), Color.FromRgb(0x30, 0x24, 0x15)), // amber
-        (Color.FromRgb(0x1E, 0x3A, 0x52), Color.FromRgb(0x15, 0x26, 0x36)), // blue
-        (Color.FromRgb(0x23, 0x42, 0x30), Color.FromRgb(0x18, 0x2B, 0x20)), // green
-        (Color.FromRgb(0x4C, 0x27, 0x3A), Color.FromRgb(0x31, 0x1A, 0x27)), // rose
-        (Color.FromRgb(0x36, 0x2C, 0x5C), Color.FromRgb(0x24, 0x1D, 0x3C)), // violet
-    ];
+    /// <summary>Amber, blue, green, rose and violet: dark on black, see-through on glass, pale on white.</summary>
+    static readonly (uint, uint)[] Papers = [(0xFF4A361C, 0xFF302415), (0xFF1E3A52, 0xFF152636), (0xFF234230, 0xFF182B20), (0xFF4C273A, 0xFF311A27), (0xFF362C5C, 0xFF241D3C)],
+        ClearPapers = [(0x84D89A3C, 0x84A87020), (0x844A90D9, 0x842A60A8), (0x844FB073, 0x842C7A4B), (0x84D95F8E, 0x84A03862), (0x848B73E6, 0x845E48B4)],
+        PalePapers = [(0xFFFFEBC4, 0xFFFBDDA2), (0xFFD3E6F9, 0xFFBAD6F2), (0xFFD1EDD8, 0xFFB6DFC1), (0xFFF9D8E3, 0xFFF1BFCF), (0xFFE1DAF8, 0xFFCDC2F0)];
 
     /// <summary>The colour comes from the file name, so a note keeps it for life.</summary>
+    /// <summary>One of the papers, as the look has it.</summary>
+    internal static Brush Paper(int which)
+    {
+        var (a, b) = (Skin.Notch.Clear ? ClearPapers : Skin.Notch.Pale ? PalePapers : Papers)[which % Papers.Length];
+        return new LinearGradientBrush(C(a), C(b), 60);
+        static Color C(uint v) => Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
+    }
+
     static Brush Tint(Note n)
     {
         int h = 0;
         foreach (char c in Path.GetFileNameWithoutExtension(n.Path)) h = unchecked(h * 31 + c);
-        var (a, b) = Papers[(h & 0x7FFFFFFF) % Papers.Length];
-        return new LinearGradientBrush(a, b, 60);
+        return Paper(h & 0x7FFFFFFF);
     }
 
     internal void LoadNotes()
@@ -59,10 +62,13 @@ public partial class NotchWindow
 
     static Border NoteTile(UIElement inside, Brush paper)
     {
-        var t = new Border { CornerRadius = new CornerRadius(15), Background = paper, Child = inside, Cursor = Cursors.Hand };
+        var t = Rounded(new() { Background = paper, Child = inside, Cursor = Cursors.Hand }, 15);
         Motion.SetPress(t, true);
         return t;
     }
+
+    /// <summary>A corner that follows the look.</summary>
+    static Border Rounded(Border b, int corner) { b.SetResourceReference(Border.CornerRadiusProperty, "R" + corner); return b; }
 
     static UIElement NoteFace(Note n, int lines)
     {

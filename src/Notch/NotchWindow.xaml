@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:n="clr-namespace:NockleApp"
         Title="Nockle" Width="780" Height="70" WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="False" ShowActivated="False" AllowDrop="True"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="{StaticResource Text}" UseLayoutRounding="True">
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="{DynamicResource Text}" UseLayoutRounding="True">
   <Grid>
   <n:GlassPane x:Name="Pane"/>
   <StackPanel x:Name="Whole" HorizontalAlignment="Center" VerticalAlignment="Top">
@@ -31,8 +31,8 @@
       <!-- for a moment, when it happens: the volume or brightness, and a notification -->
       <Grid x:Name="LevelBox" Height="34" Width="290" VerticalAlignment="Top" HorizontalAlignment="Center" Opacity="0" IsHitTestVisible="False">
         <TextBlock x:Name="LevelIcon" FontFamily="{StaticResource Icons}" FontSize="16" Margin="28,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-        <Border x:Name="LevelTrack" Width="158" Height="6" CornerRadius="3" Background="#30FFFFFF" Margin="58,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-          <Border x:Name="LevelBar" CornerRadius="3" Background="White" HorizontalAlignment="Left" Width="0"/>
+        <Border x:Name="LevelTrack" Width="158" Height="6" CornerRadius="3" Background="{DynamicResource Track}" Margin="58,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <Border x:Name="LevelBar" CornerRadius="3" Background="{DynamicResource Text}" HorizontalAlignment="Left" Width="0"/>
         </Border>
         <TextBlock x:Name="LevelText" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,28,1" HorizontalAlignment="Right" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
       </Grid>
@@ -45,19 +45,20 @@
               <TextBlock x:Name="ToastTitle" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
             <TextBlock x:Name="ToastBody" FontSize="13" Foreground="{DynamicResource Dim}" Margin="0,3,0,0" MaxHeight="36" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+            <DockPanel x:Name="ToastButtons" Margin="0,12,0,-6" LastChildFill="False" Background="Transparent" Cursor="Arrow" Visibility="Collapsed"/>
           </StackPanel>
         </DockPanel>
       </Grid>
 
       <Grid x:Name="ShotBox" VerticalAlignment="Top" HorizontalAlignment="Center" Background="Transparent" Opacity="0" IsHitTestVisible="False">
-        <Border x:Name="ShotPicture" Margin="14" CornerRadius="12" Cursor="Hand" n:Motion.Press="True"/>
+        <Border x:Name="ShotPicture" Margin="14" CornerRadius="{DynamicResource R12}" Cursor="Hand" n:Motion.Press="True"/>
       </Grid>
 
       <!-- open -->
       <Grid x:Name="OpenPanel" Width="720" Height="266" VerticalAlignment="Top" HorizontalAlignment="Center" Opacity="0" Visibility="Hidden">
         <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition/></Grid.RowDefinitions>
         <Grid x:Name="TabBar" Margin="26,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
-          <Border x:Name="Pill" CornerRadius="15" Background="{DynamicResource CardHover}" HorizontalAlignment="Left" Width="80">
+          <Border x:Name="Pill" CornerRadius="{DynamicResource R15}" Background="{DynamicResource CardHover}" HorizontalAlignment="Left" Width="80">
             <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
           </Border>
           <StackPanel Orientation="Horizontal">
@@ -72,11 +73,11 @@
           <StackPanel x:Name="Clock" Orientation="Horizontal" HorizontalAlignment="Right">
             <TextBlock x:Name="BatteryIcon" FontFamily="{StaticResource Icons}" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource Dim}"/>
             <TextBlock x:Name="BatteryText" Margin="6,0,14,0" Foreground="{DynamicResource Dim}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="ClockText" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <TextBlock x:Name="ClockText" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" VerticalAlignment="Center"/>
             <Button x:Name="EditButton" Style="{StaticResource Round}" Content="&#xE70F;" FontSize="13" Width="28" Height="28" Margin="8,0,-6,0" Click="ToggleEdit" ToolTip="Choose what is on Home"/>
             <Button x:Name="DoneButton" Style="{StaticResource Capsule}" Margin="8,0,-6,0" Click="ToggleEdit" Visibility="Collapsed">
               <StackPanel Orientation="Horizontal">
-                <Path Data="M0,4.5 L3.6,8 L10.5,0.6" Stroke="Black" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,1,8,0"/>
+                <Path Data="M0,4.5 L3.6,8 L10.5,0.6" Stroke="{DynamicResource OnStrong}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center" Margin="0,1,8,0"/>
                 <TextBlock Text="Done" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,0,1"/>
               </StackPanel>
             </Button>
@@ -89,14 +90,15 @@
           <!-- home -->
           <Grid x:Name="HomePage">
             <Canvas x:Name="Board">
-            <Border x:Name="MediaCard" CornerRadius="18" Background="{DynamicResource Card}">
+            <Border x:Name="MediaCard" CornerRadius="{DynamicResource R18}" Background="{DynamicResource Card}">
               <Grid>
-                <Border x:Name="MediaGlow" CornerRadius="18" Opacity="0"/>
+                <Border x:Name="MediaGlow" CornerRadius="{DynamicResource R18}" Opacity="0"/>
                 <StackPanel x:Name="MediaEmpty" VerticalAlignment="Center" HorizontalAlignment="Center">
                   <TextBlock Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="26" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center"/>
                   <TextBlock Text="Play something and it shows up here" Foreground="{DynamicResource Dim}" Margin="0,10,0,0"/>
                 </StackPanel>
-                <Grid x:Name="MediaFull" Visibility="Collapsed">
+                <!-- a song always has its own dark ground, so the words on it are white in every look -->
+                <Grid x:Name="MediaFull" Visibility="Collapsed" TextElement.Foreground="{DynamicResource Text}">
                   <!-- the cover is the card, and goes soft where the words are -->
                   <Grid x:Name="CoverFrame">
                     <Grid x:Name="Cover" RenderOptions.BitmapScalingMode="HighQuality">
@@ -113,7 +115,7 @@
                     </Border>
                     <Border x:Name="CoverPaused" Background="#66000000" Opacity="0"/>
                   </Grid>
-                  <Border x:Name="CoverEdge" CornerRadius="18" BorderBrush="#24FFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
+                  <Border x:Name="CoverEdge" CornerRadius="{DynamicResource R18}" BorderBrush="#24FFFFFF" BorderThickness="1" IsHitTestVisible="False"/>
                   <TextBlock x:Name="ArtNote" Text="&#xEC4F;" FontFamily="{StaticResource Icons}" FontSize="30" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,34,0,0"/>
                   <StackPanel VerticalAlignment="Bottom" Margin="16,0,16,14">
                     <DockPanel>
@@ -144,7 +146,7 @@
               </Grid>
             </Border>
             <Grid x:Name="HomeCrew"/>
-            <Border x:Name="TimerCard" CornerRadius="18" Background="{DynamicResource Card}">
+            <Border x:Name="TimerCard" CornerRadius="{DynamicResource R18}" Background="{DynamicResource Card}">
               <Grid Margin="8,14,8,12">
                 <Grid VerticalAlignment="Top" Width="106" Height="106">
                   <n:Ring x:Name="BigRing" Thickness="6"/>
@@ -154,21 +156,21 @@
                   </StackPanel>
                 </Grid>
                 <UniformGrid x:Name="TimerPick" Rows="1" VerticalAlignment="Bottom">
-                  <Button Style="{StaticResource Flat}" Background="#232327" Content="5" Tag="5" Padding="0,6" Margin="2,0" Click="StartTimer"/>
-                  <Button Style="{StaticResource Flat}" Background="#232327" Content="15" Tag="15" Padding="0,6" Margin="2,0" Click="StartTimer"/>
-                  <Button Style="{StaticResource Flat}" Background="#232327" Content="25" Tag="25" Padding="0,6" Margin="2,0" Click="StartTimer"/>
+                  <Button Style="{StaticResource Flat}" Background="{DynamicResource Knob}" Content="5" Tag="5" Padding="0,6" Margin="2,0" Click="StartTimer"/>
+                  <Button Style="{StaticResource Flat}" Background="{DynamicResource Knob}" Content="15" Tag="15" Padding="0,6" Margin="2,0" Click="StartTimer"/>
+                  <Button Style="{StaticResource Flat}" Background="{DynamicResource Knob}" Content="25" Tag="25" Padding="0,6" Margin="2,0" Click="StartTimer"/>
                 </UniformGrid>
-                <Button x:Name="TimerStop" Style="{StaticResource Flat}" Background="#232327" Content="Stop" VerticalAlignment="Bottom" Margin="2,0" Click="StopTimer" Visibility="Collapsed"/>
+                <Button x:Name="TimerStop" Style="{StaticResource Flat}" Background="{DynamicResource Knob}" Content="Stop" VerticalAlignment="Bottom" Margin="2,0" Click="StopTimer" Visibility="Collapsed"/>
               </Grid>
             </Border>
-              <Border x:Name="WeatherCard" CornerRadius="18" Background="{DynamicResource Card}">
+              <Border x:Name="WeatherCard" CornerRadius="{DynamicResource R18}" Background="{DynamicResource Card}">
                 <Grid>
                   <StackPanel x:Name="WeatherAsk" VerticalAlignment="Center" Margin="14,0" MaxWidth="180">
                     <n:SkyArt Sky="PartSun" Width="72" Height="54"/>
-                    <Border CornerRadius="10" Background="#232327" Margin="0,14,0,0" Padding="9,6">
+                    <Border CornerRadius="{DynamicResource R10}" Background="{DynamicResource Knob}" Margin="0,14,0,0" Padding="9,6">
                       <Grid>
                         <TextBlock x:Name="CityHint" Text="Your city" Foreground="{DynamicResource Dim}" IsHitTestVisible="False" Margin="2,0"/>
-                        <TextBox x:Name="City" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="{StaticResource Accent}" Padding="0"
+                        <TextBox x:Name="City" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Accent}" Padding="0"
                                  PreviewMouseDown="FocusBox" KeyDown="CityKey" TextChanged="CityTyped" AllowDrop="False" FocusVisualStyle="{x:Null}"/>
                       </Grid>
                     </Border>
@@ -180,14 +182,18 @@
                   </StackPanel>
                 </Grid>
               </Border>
-              <Border x:Name="NoteCard" CornerRadius="18" Cursor="Hand" n:Motion.Press="True" MouseLeftButtonUp="OpenLatestNote"/>
-              <Border x:Name="ShelfCard" CornerRadius="18" Background="{DynamicResource Card}">
+              <Border x:Name="NoteCard" CornerRadius="{DynamicResource R18}" Cursor="Hand" n:Motion.Press="True" MouseLeftButtonUp="OpenLatestNote"/>
+              <Border x:Name="ShelfCard" CornerRadius="{DynamicResource R18}" Background="{DynamicResource Card}">
                 <Grid>
                   <UniformGrid x:Name="ShelfQuick" Columns="2" Rows="2" Margin="9"/>
                   <TextBlock x:Name="ShelfQuickEmpty" Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="26" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
             </Canvas>
+            <StackPanel x:Name="HomeEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+              <TextBlock Text="Nothing for Home is switched on" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center"/>
+              <Button Style="{StaticResource Flat}" Background="{DynamicResource Knob}" Content="Choose extensions" HorizontalAlignment="Center" Margin="0,14,0,0" Click="ChooseExtensions"/>
+            </StackPanel>
             <Grid x:Name="EditPanel" Visibility="Collapsed">
               <Canvas x:Name="EditBoard" Height="122" VerticalAlignment="Top"/>
               <StackPanel x:Name="EditTray" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Height="48"/>
@@ -202,7 +208,7 @@
               <TextBlock Text="No AI app is switched on" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center"/>
               <Button Style="{StaticResource Flat}" Background="{DynamicResource Knob}" Content="Choose AI apps" HorizontalAlignment="Center" Margin="0,14,0,0" Click="ChooseAis"/>
             </StackPanel>
-            <Border x:Name="CrewDetail" CornerRadius="18" Background="{DynamicResource Card}" Visibility="Collapsed">
+            <Border x:Name="CrewDetail" CornerRadius="{DynamicResource R18}" Background="{DynamicResource Card}" Visibility="Collapsed">
               <Grid Margin="8,10,10,10">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="164"/><ColumnDefinition/><ColumnDefinition Width="222"/></Grid.ColumnDefinitions>
                 <Button Style="{StaticResource Round}" Content="&#xE72B;" HorizontalAlignment="Left" VerticalAlignment="Top" Click="CloseDetail" Panel.ZIndex="1"/>
@@ -218,7 +224,7 @@
 
           <!-- shelf -->
           <Grid x:Name="ShelfPage" Visibility="Collapsed">
-            <Rectangle x:Name="ShelfEdge" RadiusX="18" RadiusY="18" Fill="{DynamicResource Card}" Stroke="#3A3A42" StrokeThickness="1.5" StrokeDashArray="4 4"/>
+            <Rectangle x:Name="ShelfEdge" RadiusX="18" RadiusY="18" Fill="{DynamicResource Card}" Stroke="{DynamicResource Dash}" StrokeThickness="1.5" StrokeDashArray="4 4"/>
             <n:Glider x:Name="ShelfRow" Margin="8"><n:TwoRows x:Name="ShelfItems" Across="5" Gap="4" Wide="644" High="172"/></n:Glider>
             <StackPanel x:Name="ShelfEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
               <TextBlock Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="26" Foreground="{DynamicResource Dim}" HorizontalAlignment="Center"/>
@@ -238,7 +244,7 @@
           <!-- notes -->
           <Grid x:Name="NotesPage" Visibility="Collapsed">
             <n:Glider x:Name="NoteWall" Margin="-6"><n:TwoRows x:Name="NoteCards" Margin="6"/></n:Glider>
-            <Border x:Name="NoteSheet" CornerRadius="18" Visibility="Collapsed">
+            <Border x:Name="NoteSheet" CornerRadius="{DynamicResource R18}" Visibility="Collapsed">
               <DockPanel Margin="10,10,16,12">
                 <Grid DockPanel.Dock="Left" Width="40" Margin="0,0,10,0">
                   <Button Style="{StaticResource Round}" Content="&#xE72B;" VerticalAlignment="Top" Click="BackToNotes" ToolTip="All notes"/>
@@ -246,12 +252,12 @@
                 </Grid>
                 <Grid DockPanel.Dock="Top" Margin="0,3,0,6">
                   <TextBlock x:Name="TitleHint" Text="Title" FontSize="20" FontWeight="SemiBold" Opacity="0.35" Margin="2,0" IsHitTestVisible="False"/>
-                  <TextBox x:Name="TitleBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="White" SelectionBrush="White" FontSize="20" FontWeight="SemiBold"
+                  <TextBox x:Name="TitleBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}" SelectionBrush="{DynamicResource Text}" FontSize="20" FontWeight="SemiBold"
                            Padding="0" AllowDrop="False" MaxLines="1" TextChanged="NoteEdited" PreviewMouseDown="FocusBox" PreviewKeyDown="TitleKey" FocusVisualStyle="{x:Null}"/>
                 </Grid>
                 <Grid>
                   <TextBlock x:Name="NoteHint" Text="Write something. It saves by itself." FontSize="14" Opacity="0.4" Margin="2,0" IsHitTestVisible="False"/>
-                  <TextBox x:Name="Editor" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="White" SelectionBrush="White" FontSize="14"
+                  <TextBox x:Name="Editor" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}" SelectionBrush="{DynamicResource Text}" FontSize="14"
                            AcceptsReturn="True" TextWrapping="Wrap" Padding="0" AllowDrop="False" VerticalScrollBarVisibility="Auto"
                            TextChanged="NoteEdited" PreviewMouseDown="FocusBox" FocusVisualStyle="{x:Null}"/>
                 </Grid>

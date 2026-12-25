@@ -55,7 +55,7 @@ public sealed class TinyScreen : FrameworkElement
     static readonly Brush Sky = new LinearGradientBrush(Color.FromRgb(0x24, 0x2C, 0x5C), Color.FromRgb(0x7A, 0x45, 0x86), 60),
         Wave = new LinearGradientBrush(Color.FromRgb(0xF2, 0x7A, 0x4E), Color.FromRgb(0xC9, 0x3C, 0x78), 20), Front = new LinearGradientBrush(Color.FromRgb(0x4E, 0x7B, 0xE8), Color.FromRgb(0x2B, 0x3F, 0x9E), 60);
 
-    static void Scene(DrawingContext dc, double w, double h)
+    internal static void Scene(DrawingContext dc, double w, double h)
     {
         dc.DrawRectangle(Sky, null, new(-w, -h, 3 * w, 3 * h));
         dc.DrawEllipse(Wave, null, new(w * 0.2, h * 1.06), w * 0.52, h * 0.88);
@@ -373,7 +373,7 @@ public sealed class WelcomeView : Grid
         };
         var tips = Box(Tip(0xE8B0, "Rest the mouse on the notch to open it"), Tip(0xE713, "Right-click it for the settings"));
         if (Chosen.Amount != Amount.Notch) ((StackPanel)tips.Child).Children.Add(Tip(0xE7E8, "Quit Nockle and your taskbar comes back"));
-        var up = Box(new SettingRow("Start with Windows", "\uE7E8", Color.FromRgb(0x5F, 0xD9, 0x8A), Color.FromRgb(0x2F, 0xB4, 0x63), () => Chosen.StartsUp, on => Chosen.StartsUp = on));
+        var up = Box(new SettingRow("Start with Windows", "power", () => Chosen.StartsUp, on => Chosen.StartsUp = on));
         up.Margin = new(0, 16, 0, 0);
         return new StackPanel { Children = { tips, up } };
     }
@@ -400,14 +400,12 @@ public sealed class WelcomeScreen : FullScreen
         (_open = new(settings, tryOut)).Show();
     }
 
-    static IntPtr Notch => Application.Current.Windows.OfType<NotchWindow>().FirstOrDefault(n => n.IsVisible) is { } n ? new WindowInteropHelper(n).Handle : 0;
-
     WelcomeScreen(Settings settings, bool tryOut) : base("Welcome to Nockle", true)
     {
         ShowInTaskbar = true; // a way back to it
         SourceInitialized += (_, _) => Native.MakeOrdinary(Handle);
-        if (Notch is var above and not 0) Native.KeepOnTop(above);
-        Behind = () => Topmost ? Notch : 0;
+        foreach (var h in BarWindow.WithNotch) Native.KeepOnTop(h);
+        Behind = () => Topmost ? Native.Lowest(BarWindow.WithNotch) : 0;
         bool done = false;
         Content = _view = new(settings, Backdrop.Now(), Width, Height, tryOut)
         {

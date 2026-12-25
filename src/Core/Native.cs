@@ -96,9 +96,12 @@ public static class Native
 
     public static bool IsOurs(IntPtr h) { GetWindowThreadProcessId(h, out int pid); return pid == Environment.ProcessId; }
 
+    /// <summary>Something of ours lies over the whole screen for a moment, and nothing may come up through it.</summary>
+    public static bool Covered { get; set; }
+
     public static void KeepOnTop(IntPtr h)
     {
-        if (!MenuOpen) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); // NOSIZE | NOMOVE | NOACTIVATE
+        if (!Covered && !MenuOpen) SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); // NOSIZE | NOMOVE | NOACTIVATE
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? name);
@@ -125,10 +128,14 @@ public static class Native
         }
     }
 
+    /// <summary>For tests, whose result must not depend on what is open on this PC.</summary>
+    internal static bool? Covering { get; set; }
+
     /// <summary>True when a game, video or F11 window covers the monitor that <paramref name="self"/> is on.</summary>
     public static bool FullscreenAppInFront(IntPtr self)
     {
         IntPtr h = GetForegroundWindow();
+        if (Covering is { } pretend) return pretend;
         if (h == IntPtr.Zero || h == self) return false;
         GetWindowThreadProcessId(h, out int pid);
         if (pid == Environment.ProcessId) return false; // our own Start
@@ -143,8 +150,14 @@ public static class Native
         bool covers = r.L <= mi.Monitor.L && r.T <= mi.Monitor.T && r.R >= mi.Monitor.R && r.B >= mi.Monitor.B;
         // With an auto-hidden taskbar an ordinary maximized window covers the monitor too.
         bool justMaximized = IsZoomed(h) && (GetWindowLongPtr(h, GWL_STYLE).ToInt64() & WS_CAPTION) == WS_CAPTION;
-        return covers && !justMaximized;
+        if (!covers || justMaximized) { _covering = 0; return false; }
+        // Choosing a part of the screen for a picture isn't a film: everything has to stay as it is. And whatever else is only there for a moment doesn't count.
+        if (h != _covering) (_covering, _coversSince, _capture) = (h, Environment.TickCount64, ProgramOf(h) is "SnippingTool" or "ScreenClippingHost" or "ScreenSketch");
+        return !_capture && Environment.TickCount64 - _coversSince >= 400;
     }
+    static IntPtr _covering;
+    static long _coversSince;
+    static bool _capture;
 
     public static bool IsAlive(int pid)
     {

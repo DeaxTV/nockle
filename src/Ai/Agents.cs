@@ -5,7 +5,9 @@ public enum Look { Crab, Floater, Cloud, Robot, Ghost, Cat }
 
 /// <param name="Account">Which of the agent's accounts it runs under, or -1 for one that isn't signed in here.</param>
 /// <param name="Workspace">The workspace the app says it belongs to, if known.</param>
-public record Session(string Id, string Name, Mood Mood, DateTimeOffset Since, int Account = 0, string Workspace = "");
+/// <param name="Helper">Started by a program and not by you, so nobody waits for its end.</param>
+/// <param name="Asked">When you last wrote to it, if known.</param>
+public record Session(string Id, string Name, Mood Mood, DateTimeOffset Since, int Account = 0, string Workspace = "", bool Helper = false, long Asked = 0);
 /// <param name="Active">The workspace its app is switched to, if known.</param>
 public record Snapshot(IReadOnlyList<Session> Sessions, string Active = "")
 {
@@ -81,6 +83,13 @@ public sealed class Agent(string name, Look look, string[] processes, Watcher wa
     /// <summary>What the screen shows of it at the moment.</summary>
     public string Shown { get; set; } = "";
     Dictionary<string, Mood> _last = [];
+    /// <summary>
+    /// Stopped working, and when. Between two steps, or while it answers something on the side, an AI can look finished for a
+    /// moment. Only one that stays quiet for a while is, and until then it still counts as working.
+    /// </summary>
+    readonly Dictionary<string, DateTime> _stopped = [];
+    internal static TimeSpan Quiet { get; set; } = TimeSpan.FromSeconds(4);
+    (string Id, DateTime At, long Asked) _told;
 
     public int Count(Mood m) => Now.Sessions.Count(x => x.Mood == m);
     public Mood Mood => Count(Mood.Waiting) > 0 ? Mood.Waiting : DateTime.Now < _doneUntil ? Mood.Done
@@ -95,21 +104,32 @@ public sealed class Agent(string name, Look look, string[] processes, Watcher wa
         return x with { Account = Array.FindIndex(accounts, a => a.Workspace.Equals(x.Workspace, StringComparison.OrdinalIgnoreCase)) };
     }
 
-    public void Update(Snapshot s)
+    public void Update(Snapshot s, DateTime? at = null)
     {
+        var now = at ?? DateTime.Now;
         s = s with { Sessions = [.. s.Sessions.Select(Place)] };
         int active = s.Active.Length == 0 ? -1 : Array.FindIndex(accounts, a => a.Workspace.Equals(s.Active, StringComparison.OrdinalIgnoreCase));
         if (active != Active && active >= 0) accounts[active].LimitsAt = default; // just switched: fetch fresh numbers
         Active = active;
-        // Working -> idle since the last look means that session just finished.
         foreach (var x in s.Sessions)
-            if (x.Mood == Mood.Idle && _last.GetValueOrDefault(x.Id) == Mood.Working)
+        {
+            if (x.Mood != Mood.Idle)
             {
-                _doneUntil = DateTime.Now.AddSeconds(6);
-                DoneName = x.Name;
+                _stopped.Remove(x.Id);
+                if (x.Id == _told.Id && x.Asked != 0 && x.Asked == _told.Asked && _last.GetValueOrDefault(x.Id) == Mood.Idle)
+                    Log.Write($"{name}: at work again {(now - _told.At).TotalSeconds:0} s after it was called finished, and nobody had written to it");
+                continue;
             }
+            if (_last.GetValueOrDefault(x.Id) == Mood.Working && !x.Helper) _stopped[x.Id] = now;
+            if (!_stopped.TryGetValue(x.Id, out var since) || now - since < Quiet) continue;
+            _stopped.Remove(x.Id);
+            _doneUntil = now.AddSeconds(6);
+            DoneName = x.Name;
+            _told = (x.Id, now, x.Asked);
+        }
         _last = s.Sessions.GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().Mood);
-        Now = s;
+        foreach (string gone in _stopped.Keys.Where(id => !_last.ContainsKey(id)).ToList()) _stopped.Remove(gone);
+        Now = s with { Sessions = [.. s.Sessions.Select(x => _stopped.ContainsKey(x.Id) ? x with { Mood = Mood.Working } : x)] };
     }
 
     public string Headline

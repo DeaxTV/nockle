@@ -53,23 +53,23 @@ public partial class NotchWindow
     /// <summary>A dashed edge when there's room to fill, an accent one while something hovers over it.</summary>
     void ShelfGlow(bool on)
     {
-        ShelfEdge.Stroke = on ? (Brush)FindResource("Accent") : ShelfItems.Children.Count == 0 ? Hex(0x3A, 0x3A, 0x42) : Brushes.Transparent;
+        ShelfEdge.Stroke = on ? Skin.Notch["Accent"] : ShelfItems.Children.Count == 0 ? Skin.Notch["Dash"] : Brushes.Transparent;
         ShelfEdge.Fill = (Brush)FindResource(on ? "CardHover" : "Card");
     }
 
     Border Tile(ShelfItem item)
     {
         var picture = new Image { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, MaxWidth = 108, MaxHeight = 50 };
-        var x = new Button { Content = "✕", FontSize = 10, Style = (Style)FindResource("Flat"), Width = 20, Height = 20, Padding = new Thickness(0), Background = Hex(0x3A, 0x3A, 0x42), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Hidden, ToolTip = item.IsLink ? "Take off the shelf (the original stays)" : "Move this copy to the Recycle Bin" };
+        var x = new Button { Content = "✕", FontSize = 10, Style = (Style)FindResource("Flat"), Width = 20, Height = 20, Padding = new Thickness(0), Background = Skin.Notch["Small"], HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Hidden, ToolTip = item.IsLink ? "Take off the shelf (the original stays)" : "Move this copy to the Recycle Bin" };
         var grid = new Grid { Children = { new StackPanel { Children = {
             new Border { Height = 50, Child = picture },
             new TextBlock { Text = item.Name, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center, Margin = new Thickness(2, 4, 2, 0) } } }, x } };
-        var tile = new Border { CornerRadius = new CornerRadius(13), Background = Brushes.Transparent, Padding = new Thickness(7), Child = grid, Cursor = Cursors.Hand, ToolTip = item.Name + "\nDrag down and out to copy. Double-click to open. Right-click for more." };
+        var tile = Rounded(new() { Background = Brushes.Transparent, Padding = new Thickness(7), Child = grid, Cursor = Cursors.Hand, ToolTip = item.Name + "\nDrag down and out to copy. " + (Shelf.IsImage(item.Path) ? "Click" : "Double-click") + " to open. Right-click for more." }, 13);
 
         Motion.SetPress(tile, true);
         Task.Run(() => Shelf.Thumbnail(item.Path)).ContinueWith(t => { if (t.IsCompletedSuccessfully) Dispatcher.BeginInvoke(() => picture.Source = t.Result); });
 
-        tile.MouseEnter += (_, _) => { tile.Background = Hex(0x2B, 0x2B, 0x30); x.Visibility = Visibility.Visible; };
+        tile.MouseEnter += (_, _) => { tile.Background = Skin.Notch["Lift"]; x.Visibility = Visibility.Visible; };
         tile.MouseLeave += (_, _) => { tile.Background = Brushes.Transparent; x.Visibility = Visibility.Hidden; };
         x.Click += (_, _) => Try("Couldn't remove it", () => { _shelf.Remove(item); ShowShelf(); });
 
@@ -85,7 +85,14 @@ public partial class NotchWindow
         return tile;
     }
 
-    void LetDragOut(FrameworkElement tile, ShelfItem item) => LetDrag(tile, null, () => Try("Couldn't open it", () => Launch(item.Path)), () => DragOut(tile, item));
+    /// <summary>A picture opens with one click, the way it looks like it would. Everything else takes a double-click, so that nothing starts by accident.</summary>
+    void LetDragOut(FrameworkElement tile, ShelfItem item)
+    {
+        void Show() => Try("Couldn't open it", () => Opens(item.Path));
+        bool picture = Shelf.IsImage(item.Path);
+        LetDrag(tile, picture ? Show : null, picture ? () => { } : Show, () => DragOut(tile, item)); // the second click of a double-click opens nothing more
+    }
+    internal Action<string> Opens { get; set; } = Launch;
 
     /// <summary>Tells a click from a double-click and from pulling it away.</summary>
     void LetDrag(FrameworkElement tile, Action? click, Action? twice, Action pull)

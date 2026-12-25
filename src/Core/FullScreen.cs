@@ -26,7 +26,9 @@ public abstract class FullScreen : Window
 
     protected FullScreen(string title, bool top)
     {
+        Card.Large(this);
         Title = title;
+        Resources.MergedDictionaries.Add(Skin.Dark.Book);
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         Topmost = top;

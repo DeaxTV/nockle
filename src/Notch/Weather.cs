@@ -54,7 +54,7 @@ public static class Weather
 /// <summary>Pixel weather on the same 16 x 12 grid as the characters.</summary>
 public sealed class SkyArt : FrameworkElement
 {
-    static readonly Brush Sun = B(0xFF, 0xC8, 0x4A), Ray = B(0xFF, 0xDF, 0x8C), Moon = B(0xE6, 0xE8, 0xF5), Cloud = B(0xE4, 0xE8, 0xF0), Shade = B(0xB4, 0xBC, 0xCC), RainDrop = B(0x62, 0xAE, 0xFF), Bolt = B(0xFF, 0xD8, 0x4D);
+    static readonly Brush Sun = B(0xFF, 0xC8, 0x4A), Ray = B(0xFF, 0xDF, 0x8C), RainDrop = B(0x62, 0xAE, 0xFF), Bolt = B(0xFF, 0xD8, 0x4D);
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(260) };
     int _f;
     Sky _sky;
@@ -74,6 +74,7 @@ public sealed class SkyArt : FrameworkElement
     {
         double u = Math.Min(ActualWidth / 16, ActualHeight / 12);
         if (u <= 0) return;
+        Brush Moon = (Brush)FindResource("Moon"), Cloud = (Brush)FindResource("Cloud"), Shade = (Brush)FindResource("CloudLow");
         void R(Brush b, double x, double y, double w, double h) => dc.DrawRectangle(b, null, new Rect(x, y, w, h));
         void SunAt(double x, double y)
         {

@@ -51,8 +51,20 @@ Free and open source.
 </td>
 <td width="50%" valign="top">
 <img src="docs/media/readme/glass.webp" alt="The dock made of glass, in front of a sunset">
-<h3>Black or glass</h3>
-<p>Pick a look, and switch off every part you don't want.</p>
+<h3>Your look</h3>
+<p>Black, glass, light or Mac style, with your own colour, shape and icons.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/media/readme/bar.webp" alt="The top bar with its switches open: Wi-Fi, Bluetooth, Quiet, Dark, sound and brightness">
+<h3>A top bar, if you like</h3>
+<p>Switches, your places and screenshots along the top. In three styles, or not at all.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/media/readme/parts.webp" alt="The Extensions page: nine parts with a switch each, and a picture of the notch">
+<h3>Only what you want</h3>
+<p>Switch off any part you don't need. What is off does nothing.</p>
 </td>
 </tr>
 </table>
@@ -61,9 +73,11 @@ Free and open source.
 
 ## Get it
 
-There is no download yet. Until then you can [build it yourself](docs/BUILDING.md) with two commands.
+**[Download the setup](../../releases/latest)**, open it, and answer a few questions. You can remove it in Windows' settings like any other app.
 
-For Windows 11, 64-bit. Windows 10 should work too, but nobody has tried it yet. This is version 0.9: still early, and hardly tried on other PCs.
+It isn't signed yet, so Windows will probably warn you first. "More info" and then "Run anyway" opens it. If you would rather not, [build it yourself](docs/BUILDING.md) with two commands.
+
+For Windows 11, 64-bit. Windows 10 should work too, but nobody has tried it yet. This is version 0.9: still early, and hardly tried on other PCs. If you try it, [tell me how it went](../../issues), above all with Windows 10 or two screens.
 
 ## Private by default
 

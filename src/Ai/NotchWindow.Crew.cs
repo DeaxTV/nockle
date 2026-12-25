@@ -56,6 +56,7 @@ public partial class NotchWindow
     /// <summary>Which apps are installed takes a second to find out, and can change while Nockle runs.</summary>
     async void FindAis()
     {
+        if (!_settings.Has(AiApps.Part)) return; // off means that nobody looks
         try
         {
             var apps = await AppList.Shared;
@@ -130,7 +131,7 @@ public partial class NotchWindow
 
     Border Clickable(UIElement inside, Thickness padding, int row, int column, Action click, Critter who)
     {
-        var card = new Border { CornerRadius = new CornerRadius(18), Padding = padding, Cursor = Cursors.Hand, Background = (Brush)FindResource("Card"), Child = inside };
+        var card = Rounded(new() { Padding = padding, Cursor = Cursors.Hand, Background = (Brush)FindResource("Card"), Child = inside }, 18);
         card.MouseEnter += (_, _) => { card.Background = (Brush)FindResource("CardHover"); Motion.Hop(who, 5, 120); };
         card.MouseLeave += (_, _) => card.Background = (Brush)FindResource("Card");
         card.MouseLeftButtonUp += (_, _) => click();
@@ -177,7 +178,7 @@ public partial class NotchWindow
 
     TileView MakeTile(Account account)
     {
-        var name = new TextBox { MaxLength = 14, FontWeight = FontWeights.SemiBold, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = (Brush)FindResource("Text"), CaretBrush = Brushes.White, SelectionBrush = Brushes.White, Padding = new Thickness(0), Margin = new Thickness(-2, 0, 0, 0), AllowDrop = false, FocusVisualStyle = null, ToolTip = "Click to rename" };
+        var name = new TextBox { MaxLength = 14, FontWeight = FontWeights.SemiBold, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Foreground = (Brush)FindResource("Text"), CaretBrush = Skin.Notch["Text"], SelectionBrush = Skin.Notch["Text"], Padding = new Thickness(0), Margin = new Thickness(-2, 0, 0, 0), AllowDrop = false, FocusVisualStyle = null, ToolTip = "Click to rename" };
         name.PreviewMouseDown += FocusBox;
         name.LostKeyboardFocus += (_, _) => Rename(account, name.Text);
         name.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Rename(account, name.Text); Keyboard.ClearFocus(); } };
@@ -197,7 +198,7 @@ public partial class NotchWindow
         t.Problem.Margin = new Thickness(0, named ? 8 : 0, 0, 0);
         foreach (var x in new[] { t.Hours.Row, t.Week.Row, t.Days.All, t.Problem }) inside.Children.Add(x);
         if (!named) t.Hours.Row.Margin = new Thickness(0);
-        return new() { CornerRadius = new CornerRadius(14), Background = Skin.Brush("Raised"), Padding = new Thickness(13, 7, 11, 8), Margin = new Thickness(0, 3, 0, 3), Child = inside };
+        return Rounded(new() { Background = Skin.Notch["Raised"], Padding = new Thickness(13, 7, 11, 8), Margin = new Thickness(0, 3, 0, 3), Child = inside }, 14);
     }
 
     /// <summary>An empty name goes back to the plan's.</summary>
@@ -324,7 +325,7 @@ public partial class NotchWindow
                 // Which account the app is on: a filled name here, "in use" in the detail, the other bar dimmed on Home.
                 bool active = k == a.Active, dimmed = a.Active >= 0 && !active;
                 if (active && d.Pill.Background == null && d.Pill.IsVisible) Motion.Pop(d.Pill, 0.8);
-                d.Pill.Background = active ? Hex(0x34, 0x34, 0x3B) : null;
+                d.Pill.Background = active ? Skin.Notch["Chosen"] : null;
                 d.Name.Foreground = (Brush)FindResource(dimmed || single ? "Dim" : "Text");
                 if (v.HomeBars.Length == a.Accounts.Length) v.HomeBars[k].Opacity = dimmed ? 0.45 : 1;
                 Show(t.InUse, active);
@@ -352,7 +353,7 @@ public partial class NotchWindow
         }
     }
 
-    static string Describe(Limit? l) => l == null ? "unknown" : $"{Percent(l)} used" + (l.Refills is { } at ? $", refills {at.ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}" : "");
+    static string Describe(Limit? l) => l == null ? "unknown" : $"{Percent(l)} used" + (l.Refills is { } at ? $", refills {Local.Soon(at)}" : "");
 
     static string Money(double dollars) => dollars.ToString(dollars < 100 ? "$0.00" : "$0", System.Globalization.CultureInfo.InvariantCulture);
     static string Percent(Limit l) => $"{Math.Round(l.Used * 100)}%";
@@ -437,7 +438,7 @@ public partial class NotchWindow
         DockPanel.SetDock(whose, Dock.Right);
         foreach (var part in new UIElement[] { dot, state, whose }) row.Children.Add(part);
         row.Children.Add(new TextBlock { Text = x.Name, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = (Brush)FindResource(awake ? "Text" : "Dim") });
-        return new Border { Child = row, CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 7, 11, 7), Margin = new Thickness(0, 0, 0, 4), Background = awake ? Skin.Brush("Raised") : Brushes.Transparent, ToolTip = x.Mood == Mood.Waiting ? x.Name + " needs you" : x.Name };
+        return Rounded(new() { Child = row, Padding = new Thickness(11, 7, 11, 7), Margin = new Thickness(0, 0, 0, 4), Background = awake ? Skin.Notch["Raised"] : Brushes.Transparent, ToolTip = x.Mood == Mood.Waiting ? x.Name + " needs you" : x.Name }, 10);
     }
 
     static string Ago(DateTimeOffset since)
@@ -447,7 +448,7 @@ public partial class NotchWindow
         return t.TotalSeconds < 60 ? $"{Math.Max(0, (int)t.TotalSeconds)}s" : t.TotalMinutes < 60 ? $"{(int)t.TotalMinutes}m" : t.TotalHours < 24 ? $"{(int)t.TotalHours}h" : $"{(int)t.TotalDays}d";
     }
 
-    static Brush Dot(Mood m) => m switch { Mood.Working => Hex(0xE0, 0x8A, 0x67), Mood.Waiting => Hex(0xFF, 0xD1, 0x4D), Mood.Done => Hex(0x5B, 0xD6, 0x8A), _ => Hex(0x5A, 0x5A, 0x64) };
+    static Brush Dot(Mood m) => Skin.Notch[m switch { Mood.Working => "Working", Mood.Waiting => "Waiting", Mood.Done => "Done", _ => "Off" }];
 
     void OpenApp(Agent a)
     {

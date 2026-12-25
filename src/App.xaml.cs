@@ -19,6 +19,13 @@ public partial class App : Application
         else if (_dock == null) (_dock = new(settings)).Show();
     }
 
+    /// <summary>Quits properly and starts again.</summary>
+    public static void Restart()
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, ["--again", Environment.ProcessId.ToString()]) { UseShellExecute = false })?.Dispose();
+        Current.Windows.OfType<NotchWindow>().First().Quit();
+    }
+
     /// <summary>Closes it without forgetting that it was on.</summary>
     public static void CloseDock() { _dock?.Close(); _dock = null; }
 
@@ -48,8 +55,11 @@ public partial class App : Application
 
         Log.NoteWindowsVersion();
         Menus.Watch();
+        try { Backup.Adopt(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Settings to bring back: " + ex.Message); }
         if (Settings.Missing) Settings.First().Save();
         var notch = new NotchWindow();
+        Local.Use(notch.Prefs);
+        Daylight.Watch(notch.Prefs);
         Display.Watch(notch.Prefs.Screen);
         notch.Show();
         _quit = new(false, EventResetMode.AutoReset, QuitSignal);

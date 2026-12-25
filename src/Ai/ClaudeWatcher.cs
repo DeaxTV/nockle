@@ -42,7 +42,8 @@ public sealed class ClaudeWatcher(params string[] folders) : Watcher
                 };
                 string name = Str(o, "name") is { Length: > 0 } n ? n : Path.GetFileName(Str(o, "cwd").TrimEnd('\\', '/'));
                 long since = o.TryGetProperty("statusUpdatedAt", out var s) && s.TryGetInt64(out long ms) ? ms : 0;
-                list.Add(new(Str(o, "sessionId"), name, mood, DateTimeOffset.FromUnixTimeMilliseconds(since), account, App?.Workspace(Str(o, "hostSessionId")) ?? ""));
+                list.Add(new(Str(o, "sessionId"), name, mood, DateTimeOffset.FromUnixTimeMilliseconds(since), account, App?.Workspace(Str(o, "hostSessionId")) ?? "",
+                    Str(o, "entrypoint").StartsWith("sdk", StringComparison.Ordinal), o.TryGetProperty("promptedAt", out var p) && p.TryGetInt64(out long asked) ? asked : 0));
             }
             catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or UnauthorizedAccessException)
             {

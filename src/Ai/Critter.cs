@@ -72,7 +72,7 @@ public sealed class Critter : FrameworkElement
     {
         RenderOptions.SetEdgeMode(this, EdgeMode.Aliased);
         _timer.Interval = TimeSpan.FromSeconds(2);
-        _timer.Tick += (_, _) => { SetSpeed(); if (Rest) { _waking = false; return; } Frame++; if (_waking && Frame >= Stretch.Length) { _waking = false; SetSpeed(); } InvalidateVisual(); };
+        _timer.Tick += (_, _) => { SetSpeed(); if (Rest || Motion.Still) { _waking = false; return; } Frame++; if (_waking && Frame >= Stretch.Length) { _waking = false; SetSpeed(); } InvalidateVisual(); };
         IsVisibleChanged += (_, _) => _timer.IsEnabled = IsVisible;
     }
 

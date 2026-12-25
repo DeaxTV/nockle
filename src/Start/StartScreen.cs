@@ -117,7 +117,6 @@ public sealed class StartSum : Border, IStartItem
 /// </summary>
 public sealed class StartView : Grid
 {
-    [DllImport("powrprof.dll")] static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     public const int Rows = 5;
     /// <summary>Fewer on a narrow or upright screen.</summary>
@@ -616,9 +615,9 @@ public sealed class StartView : Grid
             return b;
         }
         Add("\uE713", "Settings of Nockle").Click += (_, _) => OpenSettings();
-        Add("\uE708", "Sleep").Click += (_, _) => { Done(false); Task.Run(async () => { await Task.Delay(400); if (!SetSuspendState(false, false, false)) Log.Write("The PC couldn't go to sleep"); }); };
-        Add("\uE72C", "Restart").Click += (_, _) => AskFirst("Restart", "/r /t 0");
-        Add("\uE7E8", "Shut down").Click += (_, _) => AskFirst("Shut down", "/s /hybrid /t 0");
+        Add("\uE708", "Sleep").Click += (_, _) => { Done(false); Pc.Do(Pc.Sleep); };
+        Add("\uE72C", "Restart").Click += (_, _) => AskFirst("Restart", Pc.Restart);
+        Add("\uE7E8", "Shut down").Click += (_, _) => AskFirst("Shut down", Pc.Off);
         _power.Children.Add(_signs);
     }
 
@@ -639,7 +638,7 @@ public sealed class StartView : Grid
         var sign = new TextBlock { Text = (string)_asked.Content, FontFamily = _asked.FontFamily, FontSize = _asked.FontSize, Foreground = Brushes.White, Width = 36, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var words = new TextBlock { Text = what + " now?", FontSize = 14, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, Margin = new(2, 0, 6, 1) };
         // The second click of a double-click lands here as well, and must not count as the answer.
-        var yes = Choice(what, () => { if (Environment.TickCount64 - _askedAt < 700) return; Done(false); Run(how); });
+        var yes = Choice(what, () => { if (Environment.TickCount64 - _askedAt < 700) return; Done(false); Pc.Do(how); });
         _ask = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Height = 36, Children = { sign, words, Choice("Cancel", StopAsking), yes } };
         _power.Children.Add(_ask);
         _power.UpdateLayout();
@@ -651,11 +650,6 @@ public sealed class StartView : Grid
         Motion.To(move, TranslateTransform.XProperty, 0, 400, 0.9, 50, way);
         if (what == "Restart") Motion.To(turn, RotateTransform.AngleProperty, 0, 520, 0.9, 50, 360); // it rolls there
         for (int i = 1; i < _ask.Children.Count; i++) Motion.Enter((FrameworkElement)_ask.Children[i], 14, 0, 190 + i * 40); // once the sign has passed
-        static void Run(string how)
-        {
-            try { Process.Start(new ProcessStartInfo("shutdown.exe", how) { CreateNoWindow = true, UseShellExecute = false })?.Dispose(); }
-            catch (Exception ex) { Log.Write("Shut down: " + ex.Message); }
-        }
     }
 
     /// <summary>The same way back.</summary>

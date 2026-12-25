@@ -16,9 +16,13 @@
     <RootNamespace>NockleApp</RootNamespace>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <PathMap>$(MSBuildProjectDirectory)=Nockle</PathMap>
+    <!-- Small and calm rather than fast at heavy work, of which there is none: less memory, fewer threads. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Core/Glass.ps" />
+    <Resource Include="Core/Settings.png" />
   </ItemGroup>
 </Project>

@@ -15,7 +15,12 @@ namespace NockleApp;
 /// <summary>The window itself: opening and closing, tabs, the closed bar and the menu. Each tab has its own file.</summary>
 public partial class NotchWindow : Window
 {
-    const double ClosedH = BarView.Tall, ClosedCorner = 13, OpenW = 720, OpenH = 266, OpenCorner = 30;
+    static double ClosedCorner => Math.Clamp(Skin.Of(13), 6, 17);
+    static double OpenCorner => Skin.OpenCorner(Skin.Round);
+    const double OpenW = 720, OpenH = 266;
+    /// <summary>As tall as the top bar, and a little more where it grows out of that.</summary>
+    double ClosedH => BarView.Tall + (_joined ? 10 : 0);
+    bool _joined;
     const double WindowClosedH = 70, WindowOpenH = 320;
 
     readonly Settings _settings;
@@ -40,7 +45,12 @@ public partial class NotchWindow : Window
     {
         _settings = Settings.Load();
         Skin.Apply(_settings);
+        Card.Small(this, Skin.Notch);
+        Resources.MergedDictionaries.Add(Skin.Notch.Book);
         InitializeComponent();
+        MediaFull.Resources.MergedDictionaries.Add(Skin.Dark.Book);
+        MiniEq.Fill = Skin.Notch["Text"];
+        Pane.Of = Skin.Notch;
         Isle.Drawn = PutGlass;
         Wear();
         BuildMenu();
@@ -91,8 +101,13 @@ public partial class NotchWindow : Window
         Display.Keep(this, Place);
         SystemEvents.SessionEnding += (_, _) => Dispatcher.Invoke(SaveNote);
         LocationChanged += (_, _) => Pane.Moved();
+        ((FrameworkElement)Content).RenderTransform = _slide;
+        _slide.Changed += (_, _) => Pane.Moved();
+        Cinema.Changed += MakeWay;
         Skin.Changed += Rewear;
-        Closed += (_, _) => Skin.Changed -= Rewear;
+        void Tock() { if (_open) ShowClock(); }
+        Local.Second += Tock;
+        Closed += (_, _) => { Cinema.Changed -= MakeWay; Skin.Changed -= Rewear; Local.Second -= Tock; };
     }
 
     // ---------- the look ----------
@@ -100,21 +115,35 @@ public partial class NotchWindow : Window
     void Wear()
     {
         Sill.Height = Skin.Gap;
-        MediaGlow.Visibility = Skin.Glass ? Visibility.Hidden : Visibility.Visible; // would be a pane on the pane
+        MediaGlow.Visibility = Skin.Notch.Clear ? Visibility.Hidden : Visibility.Visible; // would be a pane on the pane
         Isle.InvalidateVisual();
         Isle.InvalidateArrange();
     }
 
-    void Rewear()
+    /// <summary>Colours and corners follow by themselves. This is for the form, and for what is worked out from the colours.</summary>
+    void Rewear(Fresh what)
     {
+        if ((what & (Fresh.Made | Fresh.Form)) == 0) return;
         Wear();
-        RebuildCrew();
-        ShowHome();
-        ShowClosed();
+        if ((what & Fresh.Made) != 0)
+        {
+            GlowSong();
+            ShowCrew();
+            if (_detail) ShowSessions();
+            if (NoteCard.IsVisible) ShowLatestNote();
+            if (_note != null) NoteSheet.Background = Tint(_note);
+            else if (_tab == 4) foreach (var (card, n) in NoteCards.Children.OfType<Border>().Skip(1).Zip(_noteList)) card.Background = Tint(n);
+        }
+        Round(CoverFrame.RenderSize);
         Height = _open ? WindowOpenH + Skin.Gap : Height;
+        if (!_open) ShowClosed();
         Shrink();
+        double corner = _open ? OpenCorner : _live is Live.Toast or Live.Shot ? BoxCorner : ClosedCorner;
+        Motion.To(Isle, Island.CornerProperty, corner, 200);
         PutGlass();
     }
+
+    void Round(Size cover) => CoverFrame.Clip = new RectangleGeometry(new Rect(cover), Skin.Of(18), Skin.Of(18));
 
     void PutGlass()
     {
@@ -123,7 +152,17 @@ public partial class NotchWindow : Window
         at.Offset((Pane.ActualWidth - Isle.RenderSize.Width) / 2, Skin.Gap);
         // As wide as it is going to be, at once.
         double wide = Math.Max(at.Width, _targetW) + 80;
-        Pane.Put(at, Isle.Round, !Skin.Floating, new(at.Left + (at.Width - wide) / 2, 0, wide, Pane.ActualHeight));
+        Pane.Put(at, Isle.Round, !Skin.Floating, new(at.Left + (at.Width - wide) / 2, 0, wide, Pane.ActualHeight), Isle.Brow > 0 ? Isle.Brow : 0);
+    }
+
+    /// <summary>The top bar is one piece with the notch now, or no longer. Its edge moves the same way as the bar slides.</summary>
+    internal void Join(bool on)
+    {
+        if (_joined == on) return;
+        _joined = on;
+        if (IsVisible) Motion.To(Isle, Island.BrowProperty, on ? BarView.Tall : 0, on ? 420 : 300, on ? 0.85 : 1);
+        else { Isle.BeginAnimation(Island.BrowProperty, null); Isle.Brow = on ? BarView.Tall : 0; }
+        if (!_open) ShowClosed();
     }
 
     // ---------- placing, opening, closing ----------
@@ -131,11 +170,10 @@ public partial class NotchWindow : Window
     void Place() { if (Left > Display.Offstage) (Left, Top) = (Display.Left + (Display.W - Width) / 2, Display.Top); }
 
     /// <summary>Twice a second: everything that depends on the clock or on the rest of Windows.</summary>
-    void Beat()
+    internal void Beat()
     {
-        bool hide = !_open && !_onStage && Native.FullscreenAppInFront(_hwnd);
-        if (hide && IsVisible) Hide();
-        else if (!hide && !IsVisible) Show();
+        Cinema.Look(_hwnd);
+        MakeWay();
         if (IsVisible && !_open) Native.KeepOnTop(_hwnd);
 
         // Nobody is watching, or the battery is paying for it: move less.
@@ -160,6 +198,28 @@ public partial class NotchWindow : Window
     }
     int _beats;
 
+    bool _away;
+    readonly TranslateTransform _slide = new();
+    internal bool Away => _away;
+    /// <summary>How far down it reaches.</summary>
+    internal double Deep => Isle.ActualHeight + Skin.Gap;
+
+    /// <summary>Slides away while an app fills the screen, unless you are using it, and back in afterwards.</summary>
+    void MakeWay()
+    {
+        bool away = Cinema.On && !_open && !_onStage;
+        if (away == _away) return;
+        _away = away;
+        if (away) { Motion.To(_slide, TranslateTransform.YProperty, -BarWindow.Far, Cinema.Out, then: () => { if (_away) Hide(); }); return; }
+        if (!IsVisible)
+        {
+            _slide.BeginAnimation(TranslateTransform.YProperty, null);
+            _slide.Y = -BarWindow.Far;
+            Show();
+        }
+        Motion.To(_slide, TranslateTransform.YProperty, 0, Cinema.Back);
+    }
+
     bool CursorInside()
     {
         if (!IsVisible || !Native.GetCursorPos(out var p)) return false;
@@ -173,6 +233,7 @@ public partial class NotchWindow : Window
         if (_open) return;
         _open = true;
         _outsideTicks = 0;
+        MakeWay();
         EndLive();
         Height = WindowOpenH + Skin.Gap; // the window is only tall while it has to be, which keeps drawing cheap
         OpenPanel.Visibility = Visibility.Visible;
@@ -247,7 +308,7 @@ public partial class NotchWindow : Window
         int from = _tab;
         _tab = Array.IndexOf(AllTabs, (RadioButton)sender);
         for (int i = 0; i < AllPages.Length; i++) AllPages[i].Visibility = i == _tab ? Visibility.Visible : Visibility.Collapsed;
-        Show(EditButton, _tab == 0 && !_editing);
+        Show(EditButton, _tab == 0 && !_editing && _widgets.Any(Available));
         Show(ClearButton, false);
         RefreshPage();
         if (_open) Motion.Enter(AllPages[_tab], _tab > from ? 36 : -36, 0);
@@ -297,10 +358,38 @@ public partial class NotchWindow : Window
         Show(BatteryIcon, false);
         Show(BatteryText, false);
         if (_settings.Dock) return;
-        ClockText.Text = DateTime.Now.ToString("ddd d MMM   HH:mm");
         var b = Power.Battery();
         BatteryIcon.Visibility = BatteryText.Visibility = b is null ? Visibility.Collapsed : Visibility.Visible;
-        if (b is not { } p) return;
+        if (b is { } p) ShowBattery(p.Percent, p.Plugged);
+        SayClock(DateTime.Now, _settings, System.Globalization.CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>
+    /// Date and time beside the tabs. Where there is no room for all of it, the day of the week goes first, then the date.
+    /// The longest time of the day decides, so that nothing comes and goes in between.
+    /// </summary>
+    void SayClock(DateTime at, Settings s, System.Globalization.CultureInfo c)
+    {
+        string Say(string date, DateTime time) => $"{date}   {Local.Time(time, s, c, true)}".Trim();
+        string whole = Local.Date(at, s, c), bare = Local.Date(at, new() { DateOrder = s.DateOrder, Weekday = false }, c);
+        string date = (s.ShowDate ? new[] { whole, bare } : []).FirstOrDefault(d => Fits(Say(d, at.Date.Add(new(22, 58, 58)))), "");
+        ClockText.Text = Say(date, at);
+    }
+
+    bool Fits(string clock)
+    {
+        ClockText.Text = clock;
+        Clock.InvalidateMeasure();
+        var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        TabBar.Measure(any);
+        Clock.Measure(any);
+        // 34 is what the row keeps free at its right.
+        return TabBar.DesiredSize.Width + Clock.DesiredSize.Width + 8 + 34 <= OpenPanel.Width;
+    }
+
+    void ShowBattery(int percent, bool plugged)
+    {
+        var p = (Percent: percent, Plugged: plugged);
         int step = p.Percent / 10;
         // Segoe Fluent Icons: ten filling steps, then the full one, in a plain and a charging set.
         BatteryIcon.Text = ((char)(p.Plugged ? step == 10 ? 0xEA93 : 0xE85A + step : step == 10 ? 0xE83F : 0xE850 + step)).ToString();
@@ -333,12 +422,22 @@ public partial class NotchWindow : Window
         Whole.ContextMenu = menu;
         _settings.Changed += what =>
         {
-            if (what is nameof(Settings.Glass) or nameof(Settings.Floating)) Skin.Apply(_settings);
-            else if (what == nameof(Settings.Screenshots)) WatchScreenshots();
-            else if (what == nameof(Settings.NotchAlerts)) WatchPopUps();
+            Skin.Apply(_settings);
+            if (what == nameof(Settings.Screenshots)) WatchScreenshots();
+            else if (what is nameof(Settings.NotchAlerts) or nameof(Settings.Quiet)) WatchPopUps();
             else if (what == nameof(Settings.Copies)) WatchCopies();
             else if (what == Settings.AisChanged) RebuildCrew();
-            else if (what == nameof(Settings.Off)) { RebuildCrew(); WatchMusic(); WatchScreenshots(); ShowParts(); }
+            else if (what == nameof(Settings.Place)) PlaceChanged();
+            else if (what == Settings.LocalChanged) { Local.Tick(); ShowClock(); ShowDegrees(); }
+            else if (what == nameof(Settings.Off))
+            {
+                if (!_settings.Has("timer") && _timer.Running) StopTimer(this, new());
+                RebuildCrew();
+                FindAis();
+                WatchMusic();
+                WatchScreenshots();
+                ShowParts();
+            }
         };
     }
 

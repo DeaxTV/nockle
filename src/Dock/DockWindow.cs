@@ -56,8 +56,9 @@ public sealed class DockWindow : Window
     {
         _settings = settings;
         _taskbar = new(settings);
-        _switcher = new(() => _open?.Read() ?? [], () => Notches) { Changed = Look };
+        _switcher = new(() => _open?.Read() ?? [], () => BarWindow.WithNotch) { Changed = Look };
         _panels = new(settings, () => _hwnd, true) { Changed = () => { Hush(); Refresh(); Look(); } };
+        Card.Small(this, Skin.Dock);
         Title = "Dock";
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
@@ -70,11 +71,13 @@ public sealed class DockWindow : Window
         _view.Drawn = pill => PutGlass(_pane, _view, pill, _fit);
         LocationChanged += (_, _) => _pane.Moved();
         Skin.Changed += Rewear;
-        Closed += (_, _) => Skin.Changed -= Rewear;
+        Cinema.Changed += Look;
+        Closed += (_, _) => { Skin.Changed -= Rewear; Cinema.Changed -= Look; };
         (_view.Height, _view.VerticalAlignment) = (DockView.Tall, VerticalAlignment.Bottom);
         Width = 700;
         Height = DockView.Tall;
 
+        _view.PreviewMouseLeftButtonDown += (_, _) => _panels.Pressed();
         _view.Clicked = Click;
         _view.Scrolled = async (i, way) => { if (i.Id == "sound" && await Task.Run(() => Volume.Nudge(way * 0.02)) is { } s && _panels.Last is { } last) ShowStatus(last with { Sound = s }); };
         _view.MenuFor = i => OpenMenu(i);
@@ -89,6 +92,7 @@ public sealed class DockWindow : Window
         _peek.Picked = h => { ClosePeek(); Try("switch windows", () => BringUp(h)); _soon.Start(); };
         _peek.CloseAsked = h => { Native.PostMessageW(h, 0x10, 0, 0); _soon.Start(); };
         _peekSoon.Tick += (_, _) => { _peekSoon.Stop(); PeekNow(); };
+        _sized.Tick += (_, _) => { _sized.Stop(); Place(); };
         _soon.Tick += (_, _) => { _soon.Stop(); Look(); };
         _beat.Tick += (_, _) => { _keys?.Beat(); Look(); };
 
@@ -116,9 +120,13 @@ public sealed class DockWindow : Window
             await Task.Delay(4000);
             _ = Task.Run(Backdrop.Now);
             _ = OwnFiles.Renew();
-            foreach (var a in _apps.All.Where(a => !AppSearch.IsExtra(a))) _ = AppIcons.For(a.Id); // so Start opens with all of them
+            await Task.WhenAll(_apps.All.Where(a => !AppSearch.IsExtra(a)).Select(a => AppIcons.For(a.Id))); // so Start opens with all of them
+            Card.Tidy();
         };
         _settings.Changed += SettingChanged;
+        void Tock() { if (_view.Shown) Refresh(); }
+        Local.Second += Tock;
+        Closed += (_, _) => Local.Second -= Tock;
         AppList.Launched = id => Dispatcher.BeginInvoke(() => { AppUse.Count(_settings.Opened, id); Save(); });
         Display.Changed += ScreenChanged;
         Display.Keep(this, Place);
@@ -127,6 +135,7 @@ public sealed class DockWindow : Window
         {
             _settings.Changed -= SettingChanged;
             _beat.Stop();
+            _sized.Stop();
             _focus?.Dispose();
             _keys?.Dispose();
             _switcher.Key(SwitchKey.Stop);
@@ -144,12 +153,36 @@ public sealed class DockWindow : Window
         };
     }
 
-    void Rewear() { _view.InvalidateVisual(); if (!Skin.Glass) _pane.Put(Rect.Empty, 0); }
+    /// <summary>Its colours follow by themselves.</summary>
+    void Rewear(Fresh what)
+    {
+        if ((what & (Fresh.Made | Fresh.Form)) != 0) { _panels.Leave(); ClosePeek(); }
+        if (!Skin.Dock.Clear) _pane.Put(Rect.Empty, 0);
+        if ((what & Fresh.Icons) != 0) { _worn.Clear(); _shape = ""; Refresh(); }
+        if ((what & Fresh.Size) != 0)
+        {
+            // While a slider is being pulled the window only grows, and the windows of the apps stay as they are until it has come to rest.
+            _sized.Stop();
+            _sized.Start();
+            _view.Height = DockView.Tall;
+            Place();
+        }
+        _view.InvalidateVisual();
+    }
+    readonly DispatcherTimer _sized = new() { Interval = TimeSpan.FromMilliseconds(700) };
+
+    /// <summary>The icons as the look has them. Empty while they stay as they are.</summary>
+    readonly Dictionary<ImageSource, ImageSource> _worn = [];
+    ImageSource? Worn(ImageSource? icon)
+    {
+        if (icon == null || Skin.Icons == "normal") return icon;
+        return _worn.TryGetValue(icon, out var w) ? w : _worn[icon] = IconPaint.Of(icon, Skin.Icons, Skin.Dock.Colour("Accent"));
+    }
 
     internal static void PutGlass(GlassPane pane, DockView view, Rect pill, double fit)
     {
         if (!pill.IsEmpty && pane.ActualWidth > 0) pill = view.TransformToVisual(pane).TransformBounds(pill);
-        const double tall = DockView.PillH + DockView.Gap + 14;
+        double tall = DockView.PillH + DockView.Gap + 14;
         pane.Put(pill, DockView.Corner * 1.22 * fit, false, new(0, pane.ActualHeight - tall, pane.ActualWidth, tall));
     }
 
@@ -168,7 +201,7 @@ public sealed class DockWindow : Window
         _panels.Leave();
         _bar?.Close();
         _bar = null;
-        if (on) (_bar = new(_settings)).Show();
+        if (on) (_bar = new(_settings) { Front = Front, Find = ToggleStart }).Show();
         else _ = Status.Watch(ShowStatus, (_watching = new()).Token);
         Refresh();
     }
@@ -178,7 +211,9 @@ public sealed class DockWindow : Window
     {
         if (what is nameof(Settings.WinKey) or nameof(Settings.AltTab)) ListenToKeys();
         else if (what == nameof(Settings.TopBar)) ShowTopBar(_settings.TopBar);
+        else if (what == nameof(Settings.BarStyle)) { if (_bar != null) ShowTopBar(true); }
         else if (what == nameof(Settings.BarHides)) _bar?.Place();
+        else if (what == Settings.LocalChanged) { Refresh(); _bar?.ShowTime(); }
         else if (what is nameof(Settings.DockHides) or nameof(Settings.Badges)) { Place(); Look(); }
     }
 
@@ -191,7 +226,7 @@ public sealed class DockWindow : Window
         if (s != null) yield return Item("network", BarView.NameFor(s.Net), new(BarView.GlyphFor(s.Net), s.Net is { Online: true, Wifi: true } ? "\uE701" : ""), 36);
         if (s?.Sound is { } v) yield return Item("sound", BarView.NameFor(v), new(BarView.GlyphFor(v)), 36);
         if (s?.Battery is { } b) yield return Item("battery", $"{b.Percent}%, {(b.Plugged ? "plugged in" : "on battery")}", new(Level: b.Percent / 100.0, Plugged: b.Plugged), 44);
-        var clock = new StatusFace(Top: now.ToString("t"), Bottom: BarView.DateOf(now));
+        var clock = new StatusFace(Top: Local.Time(now, true), Bottom: Local.ClockDate(now));
         yield return Item("clock", "Calendar and notifications", clock, DockView.RoomFor(clock));
     }
     internal static List<DockItem> StatusFor(Status? s, DateTime now, string? open = null) => [new("line-status", DockKind.Line), .. StatusItems(s, now, open)];
@@ -223,8 +258,11 @@ public sealed class DockWindow : Window
         double fit = Math.Round(Display.Fit(_view.RestWidth, screen - 130), 2);
         if (fit != _fit) { _fit = fit; _view.LayoutTransform = fit < 1 ? new System.Windows.Media.ScaleTransform(fit, fit) : System.Windows.Media.Transform.Identity; }
         if (Width != w) Width = w;
+        double tall = _sized.IsEnabled ? Math.Max(Height, DockView.Tall) : DockView.Tall;
+        if (Height != tall) Height = tall;
         Left = Display.Left + (screen - w) / 2;
         Top = Display.Bottom - Height;
+        if (_sized.IsEnabled) return;
         if (_settings.DockHides) _room?.Give();
         else _room?.Take((int)(Scale * (DockView.PillH + 2 * DockView.Gap)));
     }
@@ -236,6 +274,7 @@ public sealed class DockWindow : Window
     void Look()
     {
         if (_open == null) return;
+        Cinema.Look(_hwnd);
         _windows = _open.Read();
         _opened.RemoveAll(h => !_windows.Any(w => w.Handle == h));
         _opened.AddRange(_windows.Select(w => w.Handle).Except(_opened).Reverse().ToList());
@@ -243,12 +282,13 @@ public sealed class DockWindow : Window
 
         _taskbar.KeepAway();
         ShowFront();
-        if (_bar != null) _bar.Needed = !SettingsScreen.IsUp && BarView.NeededBy(_windows, (int)(BarView.Tall * Scale), Display.Area);
-        bool free = !Native.FullscreenAppInFront(_hwnd) && !UninstallScreen.InFront && !WelcomeScreen.InFront && !_switcher.IsUp;
+        if (_bar != null) _bar.Needed = !SettingsScreen.IsUp && BarView.NeededBy(_windows, (int)(BarView.Reach * Scale), Display.Area);
+        bool free = !Cinema.On && !UninstallScreen.InFront && !WelcomeScreen.InFront && !_switcher.IsUp;
         if (_view.Hovered || _view.Dragging || _menuOpen || _panels.IsOpen || _peek.IsOpen || _start != null || SettingsScreen.IsUp || !Blocked()) _keepUntil = Later(_keepUntil, DateTime.Now.AddMilliseconds(350));
         if (!free) { _panels.Leave(); ClosePeek(); }
         else if (_peek.IsOpen) ShowPeek(_view.Items.Find(i => i.Id == _peek.Id && !i.Leaving));
         _view.EdgeOn = free;
+        _view.Gently = Cinema.On;
         _view.Shown = free && DateTime.Now < _keepUntil;
 
         if (free && ++_ticks % 4 == 0) { Native.KeepOnTop(_hwnd); _focus?.KeepOnTop(); }
@@ -265,9 +305,13 @@ public sealed class DockWindow : Window
     {
         IntPtr front = Native.GetForegroundWindow();
         _calling.Remove(front);
-        if (_windows.Find(w => w.Handle == front) is { } now) _bar?.ShowApp(_apps?.ById(now.App)?.Name ?? "");
-        else if (Native.ClassOf(front) is "Progman" or "WorkerW" || _windows.All(w => w.Minimized)) _bar?.ShowApp("Desktop");
+        if (_windows.Find(w => w.Handle == front) is { } now) _front = now.App;
+        else if (Native.ClassOf(front) is "Progman" or "WorkerW" || _windows.All(w => w.Minimized)) _front = null;
+        _bar?.ShowApp(Named(_front));
     }
+    string? _front;
+    string Named(string? app) => app == null ? "Desktop" : _apps?.ById(app)?.Name ?? Path.GetFileNameWithoutExtension(app);
+    BarApp Front() => new(Named(_front), _front, [.. _windows.Where(w => w.App == _front)], [.. _windows.Where(w => w.App != _front)]);
 
     bool Blocked()
     {
@@ -289,7 +333,7 @@ public sealed class DockWindow : Window
 
         _calling.RemoveWhere(h => !_windows.Any(w => w.Handle == h));
         if (!_icons.TryGetValue("start", out var start)) _icons["start"] = start = Icons.Start();
-        List<DockItem> line = [new("start", DockKind.Start) { Name = "Start", Icon = start }];
+        List<DockItem> line = [new("start", DockKind.Start) { Name = "Start", Icon = Worn(start) }];
         void Add(string id, bool pinned)
         {
             if (_apps.ById(id) is not { } app) return; // uninstalled for now: it comes back if the app does
@@ -297,7 +341,7 @@ public sealed class DockWindow : Window
             var mine = byApp.GetValueOrDefault(id) ?? [];
             if (mine.Any(w => w.Handle == front)) _badges.Seen(id, DateTime.Now);
             int count = _settings.Badges ? _badges.For(id, app.Name, mine.Select(w => Native.TitleOf(w.Handle)), _settings.ToastsCleared) : 0;
-            line.Add(new(id, DockKind.App) { Name = app.Name, Icon = icon, Pinned = pinned, Windows = mine, Count = count, Active = mine.Any(w => w.Handle == front), Calling = mine.Any(w => _calling.Contains(w.Handle)) });
+            line.Add(new(id, DockKind.App) { Name = app.Name, Icon = Worn(icon), Pinned = pinned, Windows = mine, Count = count, Active = mine.Any(w => w.Handle == front), Calling = mine.Any(w => _calling.Contains(w.Handle)) });
         }
         foreach (string id in Pins.ToList()) Add(id, true);
         if (_extras.Count > 0 && line.Count > 0) line.Add(new("line-extras", DockKind.Line));
@@ -307,11 +351,11 @@ public sealed class DockWindow : Window
         {
             string id = DockFolder.Prefix + path;
             if (!_icons.TryGetValue(id, out var icon)) _icons[id] = icon = Icons.Load(path);
-            line.Add(new(id, DockKind.Folder) { Name = DockFolder.NameOf(path), Icon = icon, Pinned = true, Open = id == _panels.OpenId });
+            line.Add(new(id, DockKind.Folder) { Name = DockFolder.NameOf(path), Icon = Worn(icon), Pinned = true, Open = id == _panels.OpenId });
         }
         if (!_icons.TryGetValue("bin", out var bin)) _icons["bin"] = bin = Icons.RecycleBin();
         line.Add(new("bin", DockKind.Bin) { Name = "Recycle Bin", Icon = bin });
-        if (!_settings.TopBar) line.AddRange(StatusFor(_panels.Last, DateTime.Now, _panels.OpenId));
+        if (!_settings.TopBar) line.AddRange(StatusFor(_panels.Last, Local.Calm(DateTime.Now, _view.Shown), _panels.OpenId));
 
         string shape = string.Join("|", line.Select(i => $"{i.Id}{i.Pinned}{i.Active}{i.Calling}{i.Count}{i.Face}{i.Open}{i.Name}{string.Join(",", i.Windows.Select(w => w.Handle))}"));
         if (shape == _shape) return;
@@ -343,8 +387,6 @@ public sealed class DockWindow : Window
             _settings.AltTab ? k => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => _switcher.Key(k)) : null);
     }
 
-    static IntPtr[] Notches => [.. Application.Current.Windows.OfType<NotchWindow>().Select(w => new WindowInteropHelper(w).Handle)];
-
     async void ToggleStart()
     {
         if (_start != null) { _start.Leave(); return; }
@@ -354,7 +396,7 @@ public sealed class DockWindow : Window
         if (_start != null) return;
         var s = _start = new(_settings, apps, _hwnd, () => { Refresh(); Look(); }, Uninstall);
         s.Gone = () => { if (_start == s) _start = null; Look(); };
-        IntPtr[] above = [_hwnd, .. Notches];
+        IntPtr[] above = [_hwnd, .. BarWindow.WithNotch];
         foreach (var h in above) Native.KeepOnTop(h);
         s.Behind = () => Native.Lowest(above);
         s.MenuOpen = () => _menuOpen || Environment.TickCount64 - _menuShut < 300;

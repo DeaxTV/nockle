@@ -49,7 +49,7 @@ public partial class NotchWindow
         Show(MiniEq, music);
         Show(MiniTimer, timer);
         MiniTimer.Margin = new(music ? 14 : 0, 0, 0, 0);
-        if (sky) { MiniSky.Sky = _forecast!.Sky; MiniDegrees.Text = $"{Math.Round(_forecast.Now)}°"; }
+        if (sky) { MiniSky.Sky = _forecast!.Sky; MiniDegrees.Text = Local.Degrees(_forecast.Now); }
 
         for (int i = 0; i < _crew.Length; i++)
         {
@@ -175,8 +175,8 @@ public partial class NotchWindow
             effects.Add(new TextEffect { PositionStart = i, PositionCount = 1, Transform = up, Foreground = ink });
             Motion.Steps(up, TranslateTransform.YProperty, (rise, 0, null), (rise, turn, null), (0, 460, new Spring { Damping = 0.5 }));
             var tint = new ColorAnimationUsingKeyFrames();
-            foreach (var (c, ms) in new[] { (ink.Color, 0), (ink.Color, turn), (colour, turn + 90), (colour, turn + 260), (Colors.White, turn + 620) })
-                tint.KeyFrames.Add(new LinearColorKeyFrame(c, TimeSpan.FromMilliseconds(ms * Motion.Slow)));
+            foreach (var (c, ms) in new[] { (ink.Color, 0), (ink.Color, turn), (colour, turn + 90), (colour, turn + 260), (Skin.Notch.Colour("Text"), turn + 620) })
+                tint.KeyFrames.Add(new LinearColorKeyFrame(c, TimeSpan.FromMilliseconds(ms * Motion.Time)));
             if (i == n - 1) tint.Completed += (_, _) => { if (ClosedText.TextEffects == effects) ClosedText.TextEffects = null; };
             ink.BeginAnimation(SolidColorBrush.ColorProperty, tint);
         }

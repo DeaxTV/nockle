@@ -12,7 +12,7 @@ sealed class GlassEffect : ShaderEffect
     static readonly PixelShader Program = new() { UriSource = new("pack://application:,,,/Nockle;component/Core/Glass.ps") };
     static DependencyProperty Number(string name, int at) => DependencyProperty.Register(name, typeof(Point4D), typeof(GlassEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(at)));
     static DependencyProperty Picture(string name, int at) => RegisterPixelShaderSamplerProperty(name, typeof(GlassEffect), at, SamplingMode.Bilinear);
-    static readonly DependencyProperty[] Numbers = [Number("Pane", 0), Number("Box", 1), Number("Form", 2), Number("Map", 3), Number("Tune", 4)];
+    static readonly DependencyProperty[] Numbers = [Number("Pane", 0), Number("Box", 1), Number("Form", 2), Number("Map", 3), Number("Tune", 4), Number("Tone", 5), Number("Fine", 6)];
     static readonly DependencyProperty[] Pictures = [Picture("Sharp", 1), Picture("Soft", 2), Picture("Wide", 3)];
 
     public GlassEffect() { PixelShader = Program; foreach (var n in Numbers) UpdateShaderValue(n); foreach (var p in Pictures) UpdateShaderValue(p); }
@@ -38,40 +38,40 @@ public sealed class GlassPane : FrameworkElement
     /// <summary>The part of the pane that is painted: no more than the glass needs.</summary>
     Rect _at = Rect.Empty;
 
-    /// <summary>Without a graphics card that can do it, for example over remote desktop, it is a plain dark surface.</summary>
-    static readonly Brush Plain = Frozen(0xF0, 0x18, 0x19, 0x1E);
-    static readonly Pen Outline = new(Frozen(0x38, 255, 255, 255), 1);
-    static Brush Frozen(byte a, byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromArgb(a, r, g, b)); x.Freeze(); return x; }
+    /// <summary>What it is a part of. Only some looks have glass there.</summary>
+    internal Suit Of { get; set; } = Skin.Dock;
     internal static bool Able => RenderCapability.IsPixelShaderVersionSupported(3, 0);
 
     readonly GlassEffect _glass = new();
     readonly WriteableBitmap?[] _pictures = new WriteableBitmap?[3];
     GlassEye? _eye;
     Rect _shape = Rect.Empty, _reach;
-    double _round;
+    double _round, _brow;
     bool _hangs;
     Native.RECT _area, _seen;
 
     public GlassPane()
     {
+        Card.Renew();
         IsHitTestVisible = false;
         AddVisualChild(_sheet);
         _sheet.Draw = Draw;
         CacheMode = _kept;
-        Loaded += (_, _) => Renew();
-        Unloaded += (_, _) => Blind();
+        Loaded += (_, _) => { Skin.Changed -= Rewear; Skin.Changed += Rewear; Renew(); };
+        Unloaded += (_, _) => { Skin.Changed -= Rewear; Blind(); };
         IsVisibleChanged += (_, _) => Renew();
         SizeChanged += (_, _) => Renew();
     }
 
     /// <summary>Where the glass is, in the units of the pane. Empty for none.</summary>
+    /// <param name="brow">How far down the bar goes that it is one piece with, or 0.</param>
     /// <param name="reach">What is captured, when the glass is going to move within that. Else it is the glass and a little around it.</param>
-    public void Put(Rect shape, double round, bool hangs = false, Rect? reach = null)
+    public void Put(Rect shape, double round, bool hangs = false, Rect? reach = null, double brow = 0)
     {
-        if (!Skin.Glass) shape = Rect.Empty;
+        if (!Of.Clear) shape = Rect.Empty;
         var around = reach ?? (shape.IsEmpty ? shape : Around(shape));
-        if (shape == _shape && round == _round && hangs == _hangs && around == _reach) return;
-        (_shape, _round, _hangs, _reach) = (shape, round, hangs, around);
+        if (shape == _shape && round == _round && hangs == _hangs && around == _reach && brow == _brow) return;
+        (_shape, _round, _hangs, _reach, _brow) = (shape, round, hangs, around, brow);
         Renew();
     }
     /// <summary>In steps, so that it isn't a new one for every bit that the glass moves.</summary>
@@ -82,18 +82,20 @@ public sealed class GlassPane : FrameworkElement
         return new(l, t, Math.Ceiling((r.Right + more - l) / step) * step, Math.Ceiling((r.Bottom + more - t) / step) * step);
     }
 
+    void Rewear(Fresh what) { if ((what & (Fresh.Made | Fresh.Glass)) != 0) Renew(); }
+
     /// <summary>The window moved.</summary>
     public void Moved() => Renew();
 
     void Renew()
     {
-        bool on = !_shape.IsEmpty && _shape.Height > 2 && IsVisible && IsLoaded && ActualWidth > 1 && Skin.Glass;
+        bool on = !_shape.IsEmpty && _shape.Height > 2 && IsVisible && IsLoaded && ActualWidth > 1 && Of.Clear;
         if (!Able) { _sheet.InvalidateVisual(); return; }
         if (!on)
         {
             Blind();
             // Only out of sight: the last picture is a better start than none.
-            if (_sheet.Effect != null && (!Skin.Glass || _shape.IsEmpty)) { _sheet.Effect = null; _sheet.InvalidateVisual(); }
+            if (_sheet.Effect != null && (!Of.Clear || _shape.IsEmpty)) { _sheet.Effect = null; _sheet.InvalidateVisual(); }
             return;
         }
 
@@ -112,10 +114,12 @@ public sealed class GlassPane : FrameworkElement
         if (at.IsEmpty) { Blind(); return; }
         if (at != _at) { _at = at; InvalidateArrange(); }
         double h = _shape.Height, bezel = Math.Min(30, h * 0.39);
-        _glass.Set(0, at.Width, at.Height);
+        _glass.Set(0, at.Width, at.Height, _brow);
         _glass.Set(1, _shape.Left - at.X, _shape.Top - at.Y, _shape.Right - at.X, _shape.Bottom - at.Y);
-        _glass.Set(2, Math.Min(_round, _hangs ? h : h / 2), bezel, bezel * 1.13, _hangs ? 1 : 0);
-        _glass.Set(4, h < 50 ? 4 : 1.5);
+        _glass.Set(2, Math.Min(_round, _hangs || _brow > 0 ? h : h / 2), bezel, bezel * 1.13, _hangs ? 1 : 0);
+        _glass.Set(4, h < 50 ? 4 : 1.5, Skin.Frost, 0.4 * (Skin.Frost - Skin.Frosted / 100), Of.Made == Made.Milk ? 1 : 0);
+        if (Skin.Tint is { } t) _glass.Set(5, t.R / 255.0, t.G / 255.0, t.B / 255.0, 0.38); else _glass.Set(5, 0);
+        _glass.Set(6, Skin.Bent, Skin.Shine, Skin.Shadow);
         if (_pictures[0] != null) Place(corner, k);
         if (_area.R - _area.L < 8 || _area.B - _area.T < 8) { Blind(); return; } // out of sight
         (_eye ??= GlassEye.Open(this)).Look(_area, h < 50);
@@ -150,14 +154,14 @@ public sealed class GlassPane : FrameworkElement
 
     void Draw(DrawingContext dc)
     {
-        if (_sheet.Effect != null) { dc.DrawRectangle(Plain, null, new(_sheet.RenderSize)); return; } // the effect paints over all of this
+        if (_sheet.Effect != null) { dc.DrawRectangle(Of["Plain"], null, new(_sheet.RenderSize)); return; } // the effect paints over all of this
         if (Able) return; // the first picture is only a moment away, and something dark until then would be a flash
-        if (_shape.IsEmpty || !Skin.Glass) return;
+        if (_shape.IsEmpty || !Of.Clear) return;
         double r = Math.Min(_round * 0.8, _shape.Height / 2);
         var s = _hangs ? new Rect(_shape.Left, _shape.Top - r - 2, _shape.Width, _shape.Height + r + 2) : _shape;
         if (!_at.IsEmpty) s.Offset(-_at.X, -_at.Y);
         dc.PushClip(new RectangleGeometry(new(_sheet.RenderSize)));
-        dc.DrawRoundedRectangle(Plain, Outline, s, r, r);
+        dc.DrawRoundedRectangle(Of["Plain"], new(Of["Line"], 1), s, r, r);
         dc.Pop();
     }
 
@@ -172,7 +176,7 @@ public sealed class GlassPane : FrameworkElement
     {
         _followed = (card, round, reach);
         _still.Restart();
-        if (_following || !Skin.Glass) return;
+        if (_following || !Of.Clear) return;
         _following = true;
         CompositionTarget.Rendering += Frame;
     }

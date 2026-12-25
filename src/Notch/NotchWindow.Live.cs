@@ -8,7 +8,7 @@ namespace NockleApp;
 public partial class NotchWindow
 {
     enum Live { None, Level, Toast, Shot }
-    const double LevelW = 290, ToastW = 400, WindowToastH = 230, ShotMostW = 210, ShotMostH = 130, ShotEdge = 14, BodyShort = 36, BodyLong = 124;
+    const double LevelW = 290, ToastW = 400, WindowToastH = 250, ShotMostW = 210, ShotMostH = 130, ShotEdge = 14, BodyShort = 36, BodyLong = 124, BodyBeside = 72;
 
     readonly DispatcherTimer _liveTick = new() { Interval = TimeSpan.FromMilliseconds(30) };
     PopUps? _popUps;
@@ -26,25 +26,31 @@ public partial class NotchWindow
     {
         LetDrag(ShotPicture, () => { _shotUntil = default; LiveTick(); Try("Couldn't open it", () => Launch(_shot!.Path)); }, null, () => { DragOut(ShotPicture, _shot!); _shotUntil = default; LiveTick(); });
         _liveTick.Tick += (_, _) => LiveTick();
+        ToastButtons.MouseLeftButtonUp += (_, e) => e.Handled = true; // just next to a button
         ToastBox.MouseLeftButtonUp += (_, _) =>
         {
+            if (DateTime.Now < _calmUntil) return;
             string app = _toast?.App ?? "";
             _toastUntil = default;
             LiveTick();
-            if (app == Updates.Sender) { Try("Couldn't open that", () => Launch(Updates.Page)); return; }
-            Try("Couldn't open that", () => { if (_apps?.ById(app) != null) AppList.Launch(app); });
+            OpenSender(app);
         };
+    }
+    void OpenSender(string app)
+    {
+        if (app == Updates.Sender) { Try("Couldn't open that", () => Launch(Updates.Page)); return; }
+        Try("Couldn't open that", () => { if (_apps?.ById(app) != null) AppList.Launch(app); });
     }
     AppList? _apps;
 
     async void WatchPopUps()
     {
         _popUps?.Dispose();
-        _popUps = _settings.NotchAlerts ? new(CanTell, ShowToast, ShowLevel, IsShot) : null;
+        _popUps = _settings.NotchAlerts || _settings.Quiet ? new(CanTell, ShowToast, ShowLevel, IsShot) { Shows = _settings.NotchAlerts, Quiet = _settings.Quiet } : null;
         _apps ??= await AppList.Shared;
     }
 
-    bool CanTell() => IsVisible && !_open && !Native.FullscreenAppInFront(_hwnd);
+    bool CanTell() => IsVisible && !_open && !Cinema.On;
 
     void ShowLevel(bool volume)
     {
@@ -70,11 +76,12 @@ public partial class NotchWindow
         Motion.Enter(ToastWords, -14, 0, delay + 210);
     }
 
-    void ShowToast(Toast t)
+    void ShowToast(Toast t, ToastAnswer? answer = null)
     {
-        SetToast(t, t.App == Updates.Sender ? "Update" : Toast.NameOf(t.App, _apps));
+        SetToast(t, t.App == Updates.Sender ? "Update" : Toast.NameOf(t.App, _apps), answer);
         FitToast(false);
-        _toastUntil = DateTime.Now.AddSeconds(5);
+        _toastUntil = DateTime.Now.AddSeconds(answer == null ? 5 : 12); // one with buttons goes together with Windows' own
+        _calmUntil = DateTime.Now.AddMilliseconds(500); // the mouse may have been about to click there
         if (_live == Live.Toast) { ToastArrives(0); ShowClosed(); }
         _liveTick.Start();
         LiveTick();
@@ -83,29 +90,31 @@ public partial class NotchWindow
     /// <summary>Once for each new version, while you are there and nothing else is going on.</summary>
     internal bool TellAboutUpdate()
     {
-        if (Updates.Waiting(_settings) is not { } v || _settings.ToldAbout == v.ToString() || _live != Live.None || !CanTell()) return false;
+        if (Updates.Waiting(_settings) is not { } v || _settings.ToldAbout == v.ToString() || _live != Live.None || _settings.Quiet || !CanTell()) return false;
         _settings.ToldAbout = v.ToString();
         try { _settings.Save(); } catch (System.IO.IOException ex) { Log.Write("Settings: " + ex.Message); }
-        ShowToast(new(0, Updates.Sender, $"Nockle {v} is here", "Click to see what's new and get it.", DateTime.Now, false));
+        ShowToast(new(0, Updates.Sender, $"Nockle {v} is here", "Click to see what's new and get it.", DateTime.Now));
         _toastUntil = DateTime.Now.AddSeconds(12);
         return true;
     }
 
-    void SetToast(Toast t, string from)
+    void SetToast(Toast t, string from, ToastAnswer? answer = null)
     {
         _toast = t;
+        SetAnswer(answer);
         ToastIcon.Child = CalendarPage.PictureOf(t.App, 32);
         ToastFrom.Text = from;
         ToastTitle.Text = t.Title;
         ToastBody.Text = t.Body;
         Show(ToastBody, t.Body.Length > 0);
-        ToastWords.VerticalAlignment = t.Body.Length > 0 ? VerticalAlignment.Top : VerticalAlignment.Center;
+        ToastWords.VerticalAlignment = t.Body.Length > 0 || answer != null ? VerticalAlignment.Top : VerticalAlignment.Center;
     }
 
     void LiveTick()
     {
         if (_live == Live.Level && !_onStage) ReadLevel(); // holding the key down keeps changing it
-        bool over = _live is Live.Toast or Live.Shot && (_pretendOver ?? Whole.IsMouseOver);
+        bool over = _live is Live.Toast or Live.Shot && (_pretendOver ?? (Whole.IsMouseOver || _list is { IsOpen: true }));
+        if (_answer is { } a && !a.There()) AnswerOver();
         if (over != _over) { _over = over; Hovered(); }
         if (_live == Live.Toast && _over) _toastUntil = Max(_toastUntil, DateTime.Now.AddSeconds(1.5)); // still being read
         if (_live == Live.Shot && (_over || _draggingOut)) _shotUntil = Max(_shotUntil, DateTime.Now.AddSeconds(1.5));
@@ -135,11 +144,12 @@ public partial class NotchWindow
         Motion.To(Motion.Parts(ShotBox).Item1, System.Windows.Media.TranslateTransform.YProperty, _over ? Swell / 2 : 0, 420, 0.6);
     }
     const double Swell = 8;
+    static double BoxCorner => Math.Max(8, Skin.Of(24));
 
     /// <summary>Two lines of the text, or all of it while the mouse is there.</summary>
     void FitToast(bool glide)
     {
-        double was = Math.Min(ToastBody.MaxHeight, Math.Max(BodyShort, ToastBody.ActualHeight)), to = _over ? BodyLong : BodyShort;
+        double was = Math.Min(ToastBody.MaxHeight, Math.Max(BodyShort, ToastBody.ActualHeight)), to = !_over ? BodyShort : _answer == null ? BodyLong : BodyBeside;
         ToastBody.BeginAnimation(MaxHeightProperty, null);
         ToastBody.MaxHeight = to;
         ToastBox.UpdateLayout();
@@ -182,6 +192,7 @@ public partial class NotchWindow
     {
         _liveTick.Stop();
         _levelUntil = _toastUntil = _shotUntil = default;
+        SetAnswer(null);
         if (_live == Live.None) return;
         _live = Live.None;
         if (_over) { _over = false; Settle(); }
@@ -195,9 +206,9 @@ public partial class NotchWindow
         if (_live == Live.Level) Resize(LevelW, ClosedH, ClosedCorner, 460, 0.72);
         if (_live == Live.Toast)
         {
-            Resize(ToastW + more, _toastH + more, 24, 560, _over ? 0.62 : 0.72);
+            Resize(ToastW + more, _toastH + more, BoxCorner, 560, _over ? 0.62 : 0.72);
         }
-        if (_live == Live.Shot) Resize(ShotPicture.Width + 2 * (ShotEdge + Island.Flare) + more, ShotPicture.Height + 2 * ShotEdge + more, 24, 560, 0.72);
+        if (_live == Live.Shot) Resize(ShotPicture.Width + 2 * (ShotEdge + Island.Flare) + more, ShotPicture.Height + 2 * ShotEdge + more, BoxCorner, 560, 0.72);
         return _live != Live.None;
     }
 }

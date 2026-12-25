@@ -48,7 +48,7 @@ public record Status(Net Net, Sound? Sound, (int Percent, bool Plugged)? Battery
 }
 
 /// <param name="Name">What it is, like Speakers.</param>
-/// <param name="Maker">Which one, like Realtek Audio.</param>
+/// <param name="Maker">Who made it, to tell apart two with the same name.</param>
 public record Output(string Id, string Name, string Maker, bool Now, bool OnEars = false);
 
 /// <summary>How bright the built-in screen is, 0 to 100, asked from the screen itself.</summary>

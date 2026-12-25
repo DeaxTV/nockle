@@ -34,18 +34,38 @@ public static class Tray
     static IntPtr List => Native.Find(Display.Is11 ? "TopLevelWindowForOverflowXamlIsland" : "NotifyIconOverflowWindow");
     public static bool IsOpen => Panels.IsWindowVisible(List);
 
+    /// <summary>Opening and closing take turns: closing gives the focus back for a while, and would take it from an opening one.</summary>
+    static readonly object _turn = new();
+    static int _opening;
+
     /// <summary>Opens the real list out of sight. False when Windows doesn't play along.</summary>
     public static bool Open()
     {
-        if (IsOpen) return true;
-        _before = Native.GetForegroundWindow();
+        Interlocked.Increment(ref _opening);
+        try
+        {
+            lock (_turn)
+            {
+                if (IsOpen) return true;
+                IntPtr front = Native.GetForegroundWindow();
+                if (front != 0 && front != Taskbar.Handle && front != List) _before = front;
+                if (TryOpen() || TryOpen()) return true; // the focus may still have been on its way somewhere
+                GiveBack(1);
+                return false;
+            }
+        }
+        finally { Interlocked.Decrement(ref _opening); }
+    }
+
+    static bool TryOpen()
+    {
         Panels.Press(Panels.Win, (byte)'B');
         // Enter must only ever reach the taskbar, never the app being used.
         if (!Panels.Until(() => Native.GetForegroundWindow() == Taskbar.Handle)) { Log.Write("Background apps: the taskbar didn't take the focus"); return false; }
         Thread.Sleep(60);
         if (Native.GetForegroundWindow() != Taskbar.Handle) return false;
         Panels.Press(Panels.Enter);
-        if (!Panels.Until(() => IsOpen)) { Log.Write("Background apps: the list didn't open"); GiveBack(); return false; }
+        if (!Panels.Until(() => IsOpen)) { Log.Write("Background apps: the list didn't open"); return false; }
         Native.MoveTo(List, 0, Away);
         return true;
     }
@@ -53,7 +73,7 @@ public static class Tray
     /// <summary>Windows 10's list is another kind of window, which is shown as it is, over the dock.</summary>
     public static void ShowTheirs(int middle, int bottom)
     {
-        if (IsOpen) { Close(); return; }
+        if (IsOpen) { Close(() => true); return; }
         if (Open() && Native.GetWindowRect(List, out var r)) Native.MoveTo(List, Math.Clamp(middle - (r.R - r.L) / 2, Display.Area.L, Math.Max(Display.Area.L, Display.Area.R - (r.R - r.L))), bottom - (r.B - r.T));
     }
 
@@ -126,26 +146,32 @@ public static class Tray
     }
 
     /// <summary>
-    /// Where the icon has to be for the menu to open at the mouse. NVIDIA's GPU activity icon, named like "NVIDIA GeForce
-    /// RTX (1 display, 6 programs)", multiplies the place it is given by the screen's scaling once too often.
+    /// Where the icon has to be for the menu to open at the mouse. One icon, that of NVIDIA's list of programs,
+    /// multiplies the place it is given by the screen's scaling once too often.
     /// </summary>
     internal static Native.POINT Aim(string name, Native.POINT mouse, double scale) =>
         name.StartsWith("NVIDIA") && name.Contains('(') ? new() { X = (int)Math.Round(mouse.X / scale), Y = (int)Math.Round(mouse.Y / scale) } : mouse;
 
-    public static void Close()
+    /// <param name="really">Asked when it is its turn: by then somebody may want it open again.</param>
+    public static void Close(Func<bool> really)
     {
-        if (IsOpen && Native.GetForegroundWindow() == List) Panels.Press(Panels.Esc);
-        Panels.Until(() => !IsOpen);
-        GiveBack();
+        lock (_turn)
+        {
+            if (!really()) return;
+            if (IsOpen && Native.GetForegroundWindow() == List) Panels.Press(Panels.Esc);
+            Panels.Until(() => !IsOpen);
+            GiveBack(0);
+        }
     }
 
     /// <summary>Closing it leaves the focus on the hidden taskbar, so typing would go nowhere.</summary>
-    static void GiveBack()
+    /// <param name="opening">Stops when more than this many want to open it.</param>
+    static void GiveBack(int opening)
     {
         // Windows moves the focus there a moment after the list is gone, sometimes twice, so once isn't enough.
         IntPtr to = _before != 0 && _before != Taskbar.Handle ? _before : Native.Find("Progman");
         int nobody = 0;
-        for (var t = Stopwatch.StartNew(); t.ElapsedMilliseconds < 700 && !IsOpen && to != 0; Thread.Sleep(15))
+        for (var t = Stopwatch.StartNew(); t.ElapsedMilliseconds < 700 && !IsOpen && to != 0 && Volatile.Read(ref _opening) <= opening; Thread.Sleep(15))
         {
             IntPtr now = Native.GetForegroundWindow();
             nobody = now == 0 ? nobody + 1 : 0; // for a moment that is normal, also when the user just clicked another app

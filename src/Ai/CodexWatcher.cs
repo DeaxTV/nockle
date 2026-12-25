@@ -144,7 +144,7 @@ public static class Running
     {
         lock (Gate)
         {
-            if (Environment.TickCount64 - _listAt < 1500) return _list;
+            if (Environment.TickCount64 - _listAt < 3000) return _list;
             var all = Process.GetProcesses();
             _list = all.ToLookup(p => p.ProcessName, p => p.Id, StringComparer.OrdinalIgnoreCase);
             foreach (var p in all) p.Dispose();

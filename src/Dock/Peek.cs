@@ -13,21 +13,21 @@ public sealed class PeekTile : Border
 {
     public const double Pad = 8, Head = 28;
     public Border Frame { get; }
-    readonly TextBlock _title = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF7)), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new(3, 0, 4, 0) };
+    readonly TextBlock _title = new() { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = Skin.Dock["Text"], TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new(3, 0, 4, 0) };
     public string Title { set { if (_title.Text != value) _title.Text = value; } }
 
     public PeekTile(string title, Size picture, double width, double tall, Action pick, Action close)
     {
         Title = title;
         Padding = new(Pad, 2, Pad, Pad);
-        CornerRadius = new(13);
+        CornerRadius = new(Skin.Of(13));
         Background = Brushes.Transparent;
         var x = new Button { Style = (Style)Application.Current.Resources["Round"], Content = "\uE8BB", FontSize = 9, Width = 22, Height = 22, Opacity = 0 };
         x.Click += (_, _) => close();
         DockPanel.SetDock(x, Dock.Right);
         Frame = new() { Width = picture.Width, Height = picture.Height, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Child = new StackPanel { Width = width, Children = { new DockPanel { Height = Head, Children = { x, _title } }, new Grid { Height = tall, Children = { Frame } } } };
-        MouseEnter += (_, _) => { Background = new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)); Motion.Fade(x, 1, 120); };
+        MouseEnter += (_, _) => { Background = Skin.Dock["Hover"]; Motion.Fade(x, 1, 120); };
         MouseLeave += (_, _) => { Background = Brushes.Transparent; Motion.Fade(x, 0, 120); };
         MouseLeftButtonUp += (_, _) => pick();
     }
@@ -77,7 +77,9 @@ public sealed class LivePicture : IDisposable
 /// </summary>
 public sealed class Peek : Window
 {
-    const double Inner = 8, Edge = 8, Above = 112, Most = 250, Least = 110, High = 140;
+    const double Inner = 8, Edge = 8, Most = 250, Least = 110, High = 140;
+    /// <summary>Clear of an icon that has grown under the mouse.</summary>
+    static double Above => DockView.Gap + DockView.Foot + DockView.Icon * (1 + Lens.Grow) + 8;
     sealed class Shot { public IntPtr Window; public LivePicture Live = null!; public PeekTile Tile = null!; }
 
     readonly Border _card = Card();
@@ -124,8 +126,8 @@ public sealed class Peek : Window
 
     internal static Border Card() => new()
     {
-        Padding = new(Inner), CornerRadius = new(20), Background = Skin.Face(Brushes.Black), SnapsToDevicePixels = true,
-        BorderThickness = new(1), BorderBrush = Skin.Rim,
+        Padding = new(Inner), CornerRadius = new(Skin.Of(20)), Background = Skin.Dock["Face"], SnapsToDevicePixels = true,
+        BorderThickness = new(1), BorderBrush = Skin.Dock["Rim"],
     };
 
     /// <summary>How big each picture may be so that they all fit next to each other, all in the same proportions as their windows.</summary>
@@ -179,8 +181,8 @@ public sealed class Peek : Window
             row.Children.Add(_shots[i].Tile = new(windows[i].Title, pictures[i], wide[i], tall, () => Picked(w), () => CloseAsked(w)));
         }
         _card.Child = row;
-        (_card.Background, _card.BorderBrush) = (Skin.Face(Brushes.Black), Skin.Rim);
-        if (!Skin.Glass) _pane.Put(Rect.Empty, 0);
+        _card.CornerRadius = new(Skin.Of(20));
+        if (!Skin.Dock.Clear) _pane.Put(Rect.Empty, 0);
 
         double left = x - all / 2;
         if (mouse is { } at) left = Math.Clamp(left, at + 24 - all, at - 24);
@@ -223,7 +225,7 @@ public sealed class Peek : Window
     void Follow()
     {
         _since.Restart();
-        _pane.Follow(_card, 25);
+        _pane.Follow(_card, Skin.Of(25));
         if (_following) return;
         _following = true;
         CompositionTarget.Rendering += Frame;

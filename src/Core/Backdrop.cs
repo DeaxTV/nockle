@@ -29,6 +29,26 @@ public static class Backdrop
         catch (Exception ex) when (ex is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or COMException) { Log.Write("Wallpaper: " + ex.Message); return null; }
     }
 
+    /// <summary>The wallpaper as it is, about this many pixels wide. Null for a plain colour.</summary>
+    internal static BitmapSource? Plain(int wide)
+    {
+        try
+        {
+            var path = new StringBuilder(520);
+            if (!SystemParametersInfoW(0x73, path.Capacity, path, 0) || !File.Exists(path.ToString())) return null;
+            var b = new BitmapImage();
+            b.BeginInit();
+            b.CacheOption = BitmapCacheOption.OnLoad;
+            b.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            b.DecodePixelWidth = wide;
+            b.UriSource = new(path.ToString());
+            b.EndInit();
+            b.Freeze();
+            return b;
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or COMException) { Log.Write("Wallpaper: " + ex.Message); return null; }
+    }
+
     public static BitmapSource From(string file)
     {
         var b = new BitmapImage();

@@ -22,8 +22,6 @@ public abstract class BarPage : StackPanel
     public virtual void Show(Status s) { }
 
     protected static Brush Res(string name) => (Brush)Application.Current.Resources[name];
-    protected static readonly Brush Blue = Frozen(0x0A, 0x84, 0xFF);
-    protected static Brush Frozen(byte r, byte g, byte b) { var x = new SolidColorBrush(Color.FromRgb(r, g, b)); x.Freeze(); return x; }
 
     protected static TextBlock Text(string s, double size = 13, bool strong = false, bool dim = false) => new()
     {
@@ -74,8 +72,6 @@ public abstract class BarPage : StackPanel
 /// <summary>A thick slider with its icon inside, like the ones on a Mac.</summary>
 public sealed class Slide : FrameworkElement
 {
-    static readonly Brush Track = Make(0x24), Full = Make(0xF4);
-    static Brush Make(byte a) { var b = new SolidColorBrush(Color.FromArgb(a, 255, 255, 255)); b.Freeze(); return b; }
     static readonly DependencyProperty ShownProperty = DependencyProperty.Register("Shown", typeof(double), typeof(Slide), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
     public Action<double> Moved = _ => { };
     double _value;
@@ -110,9 +106,9 @@ public sealed class Slide : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight, fill = h + (w - h) * (double)GetValue(ShownProperty);
-        dc.DrawRoundedRectangle(Track, null, new(0, 0, w, h), h / 2, h / 2);
-        dc.DrawRoundedRectangle(Full, null, new(0, 0, fill, h), h / 2, h / 2);
-        var icon = new FormattedText(_glyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface((FontFamily)Application.Current.Resources["Icons"], FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 15, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        dc.DrawRoundedRectangle((Brush)FindResource("Track"), null, new(0, 0, w, h), h / 2, h / 2);
+        dc.DrawRoundedRectangle((Brush)FindResource("Strong"), null, new(0, 0, fill, h), h / 2, h / 2);
+        var icon = new FormattedText(_glyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface((FontFamily)Application.Current.Resources["Icons"], FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 15, (Brush)FindResource("OnStrong"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
         dc.DrawText(icon, new((h - icon.Width) / 2 + 1, (h - icon.Height) / 2));
     }
 }
@@ -157,7 +153,7 @@ public sealed class SoundPage : BarPage
 /// <summary>Wi-Fi and Bluetooth switches, and the networks nearby.</summary>
 public sealed class NetworkPage : BarPage
 {
-    readonly Tile _wifi = new("\uE701", "Wi-Fi"), _bluetooth = new("\uE702", "Bluetooth");
+    readonly PadTile _wifi = new("\uE701", "Wi-Fi"), _bluetooth = new("\uE702", "Bluetooth");
     readonly StackPanel _networks = new() { Margin = new(0, 8, 0, 0) };
     readonly DispatcherTimer _again = new() { Interval = TimeSpan.FromSeconds(2.5) };
     string _joining = "";
@@ -179,7 +175,7 @@ public sealed class NetworkPage : BarPage
         _again.Tick += (_, _) => Look();
     }
 
-    async void Switch(Tile t, RadioKind kind)
+    async void Switch(PadTile t, RadioKind kind)
     {
         if (t.On is not { } was) return;
         t.On = !was; // answers right away, and is corrected if Windows refuses
@@ -237,28 +233,6 @@ public sealed class NetworkPage : BarPage
         ShowAll(_found, _on, _bluetooth.On);
         await Ask("Joining a network", () => Wifi.Connect(n.Name));
     }
-
-    /// <summary>A switch the size of a thumb.</summary>
-    sealed class Tile : Button
-    {
-        readonly Border _disc = new() { Width = 32, Height = 32, CornerRadius = new(16) };
-        readonly TextBlock _state = Text("", 11.5, dim: true);
-        bool? _on;
-
-        public Tile(string glyph, string name)
-        {
-            Style = (Style)Application.Current.Resources["PanelRow"];
-            Background = Res("Tile");
-            Padding = new(10, 10, 6, 10);
-            _disc.Child = Glyph(glyph, 15);
-            _state.Margin = new(0, 1, 0, 0);
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { _disc, new StackPanel { Margin = new(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Text(name, strong: true), _state } } } };
-            On = null;
-        }
-
-        /// <summary>Null when this PC doesn't have it, or it isn't known yet.</summary>
-        public bool? On { get => _on; set { _on = value; _disc.Background = value == true ? Blue : Res("CardHover"); _state.Text = value switch { true => "On", false => "Off", _ => "" }; } }
-    }
 }
 
 /// <summary>How full the battery is, and how bright the screen.</summary>
@@ -307,7 +281,10 @@ public sealed class AppsPage : BarPage
 {
     static List<TrayItem> _known = [];
     readonly WrapPanel _icons = new() { Width = 5 * 48 };
-    bool _open;
+    bool _open, _started;
+    /// <summary>How many of these want Windows' list open. The next one can be there before the last has closed it.</summary>
+    static int _users;
+    string? _names;
 
     public AppsPage() { Children.Add(_icons); ShowAll(_known); }
     public override bool MovesFocus => true;
@@ -324,22 +301,41 @@ public sealed class AppsPage : BarPage
 
     public override async void Start()
     {
+        _started = true;
+        Interlocked.Increment(ref _users);
         if (!await Ready()) { Done(); return; }
         _open = true;
         ShowAll(_known);
         await Task.Delay(250); // a list that was still appearing has its final icons now
         if (await Ask("Background apps", () => Tray.IsOpen ? Tray.Read() : null) is { Count: > 0 } now) ShowAll(_known = now);
     }
-    public override void Stop() => Task.Run(() => Panels.Guarded("Background apps", Tray.Close));
+    public override void Stop()
+    {
+        if (!_started) return;
+        _started = false;
+        Interlocked.Decrement(ref _users);
+        LetGo();
+    }
+    /// <summary>Closes Windows' list, unless another page shows it.</summary>
+    public static void LetGo() => Task.Run(() => Panels.Guarded("Background apps", () => Tray.Close(() => _users == 0)));
+
+    static UIElement Face(TrayItem i) => i.Icon is { } picture ? new Image { Source = picture, Width = 20, Height = 20, Stretch = Stretch.Uniform } : Glyph("\uE737");
 
     public void ShowAll(List<TrayItem> items)
     {
+        string names = string.Join('\n', items.Select(i => i.Name));
+        if (names == _names) // only the pictures may be new, so nothing flickers under the mouse
+        {
+            for (int i = 0; i < items.Count; i++) ((Button)_icons.Children[i]).Content = Face(items[i]);
+            return;
+        }
+        _names = names;
         _icons.Children.Clear();
         for (int i = 0; i < items.Count; i++)
         {
             int at = i;
             var b = new Button { Style = (Style)Application.Current.Resources["PanelRow"], Width = 48, Height = 46, Padding = new(0), ToolTip = items[i].Name.Length > 0 ? items[i].Name : null };
-            b.Content = items[i].Icon is { } picture ? new Image { Source = picture, Width = 20, Height = 20, Stretch = Stretch.Uniform } : Glyph("\uE737");
+            b.Content = Face(items[i]);
             b.Click += (_, _) => Task.Run(() => Panels.Guarded("Background app", () => Tray.Click(at, false)));
             b.MouseRightButtonUp += (_, _) => Task.Run(() => Panels.Guarded("Background app menu", () => Tray.Click(at, true)));
             _icons.Children.Add(b);
@@ -360,7 +356,7 @@ public sealed class CalendarPage : BarPage
     DateTime _shown;
     AppList? _apps;
     string? _have;
-    static readonly Dictionary<string, ImageSource?> Pictures = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImageSource?> Pictures = [];
 
     public CalendarPage(Settings settings, DateTime today)
     {
@@ -377,6 +373,7 @@ public sealed class CalendarPage : BarPage
         _month.Cursor = Cursors.Hand;
         _month.MouseLeftButtonUp += (_, _) => { _shown = new(_today.Year, _today.Month, 1); ShowMonth(); }; // back to today
         Children.Add(new Grid { Children = { _month, arrows } });
+        if (Local.From.WeekNumbers) { Width += WeekWide; _days.ColumnDefinitions.Add(new() { Width = new(WeekWide) }); }
         for (int i = 0; i < 7; i++) { _days.ColumnDefinitions.Add(new()); _days.RowDefinitions.Add(new() { Height = new(i == 0 ? 26 : 34) }); }
         Children.Add(_days);
         ShowMonth();
@@ -392,9 +389,30 @@ public sealed class CalendarPage : BarPage
         _again.Tick += (_, _) => Look();
     }
 
-    public override async void Start() { _apps = await AppList.Shared; Look(); _again.Start(); }
+    public override async void Start()
+    {
+        _again.Start();
+        if (_have != null) return; // it came with everything
+        _apps = await AppList.Shared;
+        Look();
+    }
     public override void Stop() => _again.Stop();
-    async void Look() => ShowToasts(await Task.Run(() => ToastLog.Read()), DateTime.Now);
+    /// <summary>Where they come from, except in tests.</summary>
+    internal static Func<List<Toast>?> Source { get; set; } = () => ToastLog.Read();
+    async void Look() => ShowToasts(await Task.Run(Source), DateTime.Now);
+
+    /// <summary>
+    /// Everything slow about it, done before it opens: what apps had to say, and their icons. So it slides in finished,
+    /// instead of stopping to load and growing on the way.
+    /// </summary>
+    public static async Task<(List<Toast>? Toasts, AppList Apps)> Ready() => (await Task.Run(() =>
+    {
+        var all = Source();
+        foreach (string app in all?.Select(t => t.App).Distinct() ?? []) Pictures.GetOrAdd(app, Icons.ForApp);
+        return all;
+    }), await AppList.Shared);
+
+    public void Begin((List<Toast>? Toasts, AppList Apps) with) { _apps = with.Apps; ShowToasts(with.Toasts, DateTime.Now); }
 
     void Clear()
     {
@@ -438,21 +456,25 @@ public sealed class CalendarPage : BarPage
 
     internal static FrameworkElement PictureOf(string app, double size = 24)
     {
-        if (!Pictures.TryGetValue(app, out var p)) Pictures[app] = p = Icons.ForApp(app);
+        var p = Pictures.GetOrAdd(app, Icons.ForApp);
         if (p == null) return Glyph("\uEA8F", size * 0.75);
         var image = new Image { Source = p, Width = size, Height = size };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         return image;
     }
 
+    const double WeekWide = 30;
+
     void ShowMonth()
     {
         var c = CultureInfo.CurrentCulture;
         _month.Text = _shown.ToString("MMMM yyyy", c);
         _days.Children.Clear();
-        void Put(UIElement e, int row, int column) { Grid.SetRow(e, row); Grid.SetColumn(e, column); _days.Children.Add(e); }
-        int first = (int)c.DateTimeFormat.FirstDayOfWeek, before = ((int)_shown.DayOfWeek - first + 7) % 7;
+        int weeks = Local.From.WeekNumbers ? 1 : 0;
+        void Put(UIElement e, int row, int column) { Grid.SetRow(e, row); Grid.SetColumn(e, column + weeks); _days.Children.Add(e); }
+        int first = (int)Local.FirstDay, before = ((int)_shown.DayOfWeek - first + 7) % 7;
         for (int i = 0; i < 7; i++) { var t = Text(c.DateTimeFormat.ShortestDayNames[(first + i) % 7], 11.5, dim: true); t.HorizontalAlignment = HorizontalAlignment.Center; Put(t, 0, i); }
+        for (int i = 0; i < 6 * weeks; i++) { var t = Text(Local.Week(_shown.AddDays(i * 7 - before)).ToString(c), 11, dim: true); (t.HorizontalAlignment, t.Opacity) = (HorizontalAlignment.Center, 0.6); Put(t, 1 + i, -1); }
         for (int i = 0; i < 42; i++)
         {
             var day = _shown.AddDays(i - before);
@@ -460,7 +482,8 @@ public sealed class CalendarPage : BarPage
             var t = Text(day.Day.ToString(c), 13, now);
             t.HorizontalAlignment = HorizontalAlignment.Center;
             t.Opacity = day.Month == _shown.Month ? 1 : 0.28;
-            Put(now ? new Border { Width = 30, Height = 30, CornerRadius = new(15), Background = Blue, Child = t } : t, 1 + i / 7, i % 7);
+            if (now) t.Foreground = Brushes.White;
+            Put(now ? new Border { Width = 30, Height = 30, CornerRadius = new(15), Background = Res("Accent"), Child = t } : t, 1 + i / 7, i % 7);
         }
     }
 }
@@ -475,15 +498,31 @@ public sealed class PanelHost(Settings settings, Func<IntPtr> owner, bool up)
     public string? OpenId => _drop?.Id;
     /// <summary>One opened or closed.</summary>
     public Action Changed = () => { };
+    /// <summary>The top bar has some of its own. Null for one of those here.</summary>
+    public Func<string, double, Task<BarPage?>> Make { get; init; } = (_, _) => Task.FromResult<BarPage?>(null);
 
-    public void Show(Status s) { Last = s; _drop?.Show(s); }
+    /// <summary>What was open when the mouse went down.</summary>
+    string? _pressed;
+
+    public void Show(Status s)
+    {
+        if (Last == null) _ = CalendarPage.Ready(); // its icons are there then, the first time it is opened
+        Last = s;
+        _drop?.Show(s);
+    }
     public void Leave() { _asked++; _drop?.Leave(); }
+    /// <summary>
+    /// The mouse went down on the dock or the bar. The background apps' list may close from that alone, before the click is
+    /// complete, and then the click must not open it again.
+    /// </summary>
+    public void Pressed() => _pressed = OpenId;
 
     /// <summary>Clicking the same icon again closes its panel, another one swaps it.</summary>
     /// <param name="x">Where its middle should be on the screen.</param>
     public async void Open(string id, double x)
     {
-        string? was = OpenId;
+        string? was = OpenId ?? _pressed;
+        _pressed = null;
         Leave();
         int mine = ++_asked;
         if (was == id) return;
@@ -496,14 +535,25 @@ public sealed class PanelHost(Settings settings, Func<IntPtr> owner, bool up)
             Show(new FanWindow(id, new FanView(found?.Newest ?? [], found?.All ?? 0, found != null), x, owner()));
             return;
         }
-        if (id == "apps" && !AppsPage.Known && !await AppsPage.Ready()) return; // the first time there is nothing to show yet
+        if (id == "apps" && !AppsPage.Known) // the first time there is nothing to show yet
+        {
+            bool ready = await AppsPage.Ready();
+            if (mine != _asked && OpenId != "apps") AppsPage.LetGo();
+            if (!ready) return;
+        }
+        // Slower than this it opens without them, and they come later.
+        var toasts = id == "clock" ? CalendarPage.Ready() : null;
+        if (toasts != null) await Task.WhenAny(toasts, Task.Delay(300));
         if (mine != _asked) return;
-        BarPage page = id switch
+        var own = await Make(id, x);
+        if (mine != _asked) return;
+        BarPage page = own ?? id switch
         {
             "apps" => new AppsPage(), "network" => new NetworkPage(), "sound" => new SoundPage(),
-            "battery" => new BatteryPage(Brightness.Read()), _ => new CalendarPage(settings, DateTime.Now),
+            "battery" => new BatteryPage(Brightness.Read()), _ => (BarPage)new CalendarPage(settings, DateTime.Now),
         };
         if (Last != null) page.Show(Last);
+        if (page is CalendarPage c && toasts is { IsCompletedSuccessfully: true }) c.Begin(toasts.Result);
         Show(new DropWindow(id, page, x, owner(), up));
     }
 
@@ -528,7 +578,7 @@ public abstract class DockPopup : Window
     readonly IntPtr _owner;
     readonly Stopwatch _open = Stopwatch.StartNew();
     IntPtr _front, _hwnd;
-    bool _leaving, _wasBusy;
+    bool _leaving, _wasBusy, _ours;
     public string Id { get; }
     public Action Gone = () => { };
 
@@ -561,6 +611,7 @@ public abstract class DockPopup : Window
             Enter();
             _watch.Start();
         };
+        PreviewMouseDown += (_, _) => _ours = true;
         _watch.Tick += (_, _) => Watch();
         Closed += (_, _) => { _watch.Stop(); if (!_leaving) { UnregisterHotKey(_hwnd, 1); Ended(); Gone(); } };
     }
@@ -579,14 +630,22 @@ public abstract class DockPopup : Window
 
     static bool Pressed() => (GetAsyncKeyState(1) | GetAsyncKeyState(2)) != 0; // also a click since the last look
 
+    /// <summary>The real mouse and the app in front don't count.</summary>
+    internal static bool Alone { get; set; }
+    static bool Held() => ((GetAsyncKeyState(1) | GetAsyncKeyState(2)) & 0x8000) != 0;
+
     void Watch()
     {
         if (Over) { Leave(); return; }
+        if (Alone) return;
         // Asking for a click also uses it up, and an open menu waits for the same one.
         if (Busy) { _wasBusy = true; return; }
         bool click = Pressed();
         if (_wasBusy) { _wasBusy = click; return; } // the click that ended it, until it is let go
-        if (click && Native.GetCursorPos(out var p) && Native.WindowFromPoint(p) != _owner && !IsMouseCaptureWithin && !Covers(new(p.X, p.Y))) { Leave(); return; }
+        // Pressed on the panel itself. What that sets off can take a moment, and the mouse may be elsewhere by the time this looks.
+        bool ours = _ours;
+        if (!Held()) _ours = false;
+        if (click && !ours && Native.GetCursorPos(out var p) && Native.WindowFromPoint(p) != _owner && !IsMouseCaptureWithin && !Covers(new(p.X, p.Y))) { Leave(); return; }
         if (MovesFocus || Native.GetForegroundWindow() is not (var now and not 0) || now == _front) return;
         if (_open.ElapsedMilliseconds < 800) _front = now; // the panel before this one is still handing it back
         else Leave();
@@ -624,7 +683,7 @@ public sealed class DropWindow : DockPopup
     {
         (_page, _x, _up) = (page, x, up);
         SizeToContent = SizeToContent.Width;
-        double from = up ? DockView.PillH + DockView.Gap : BarView.Tall;
+        double from = up ? DockView.PillH + DockView.Gap : BarView.Reach;
         Height = Math.Min(840, Display.H - from);
         _card = Card(page);
         Content = new Grid { Children = { _pane, _card } };
@@ -638,10 +697,11 @@ public sealed class DropWindow : DockPopup
         LocationChanged += (_, _) => _pane.Moved();
     }
 
+    internal double CardTall => _card.ActualHeight;
     void Glass()
     {
         double h = _card.ActualHeight, top = _up ? Height - Gap - h : Gap;
-        _pane.Follow(_card, 25, new(0, Math.Max(0, top - 30), ActualWidth, Math.Min(Height, h + 38)));
+        _pane.Follow(_card, Skin.Of(25), new(0, Math.Max(0, top - 30), ActualWidth, Math.Min(Height, h + 38)));
     }
 
     /// <summary>How far it has to move to be out of sight.</summary>
@@ -649,15 +709,17 @@ public sealed class DropWindow : DockPopup
 
     internal static Border Card(BarPage page) => new()
     {
-        Margin = new(Side, Gap, Side, Spare), Padding = new(12), CornerRadius = new(20), Background = Skin.Face(Brushes.Black), Child = page,
-        BorderThickness = new(1), BorderBrush = Skin.Rim,
+        Margin = new(Side, Gap, Side, Spare), Padding = new(12), CornerRadius = new(Skin.Of(20)), Background = Skin.Dock["Face"], Child = page,
+        BorderThickness = new(1), BorderBrush = Skin.Dock["Rim"],
     };
 
     void Place()
     {
-        double from = _up ? DockView.PillH + DockView.Gap : BarView.Tall, left = Display.Left;
+        double from = _up ? DockView.PillH + DockView.Gap : BarView.Reach, left = Display.Left;
         Top = _up ? Display.Bottom - from - Height : Display.Top + from;
-        Left = Math.Clamp(_x - ActualWidth / 2, left, Math.Max(left, Display.Right - ActualWidth));
+        // The menus of the top bar start where their word does.
+        if (!_up && BarView.IsLeft(Id)) Left = Math.Max(left - Side + 8, _x - Side);
+        else Left = Math.Clamp(_x - ActualWidth / 2, left, Math.Max(left, Display.Right - ActualWidth));
     }
 
     protected override bool MovesFocus => _page.MovesFocus;

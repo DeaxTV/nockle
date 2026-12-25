@@ -20,7 +20,7 @@ public sealed class EqBars : FrameworkElement
 
     public EqBars()
     {
-        _t.Tick += (_, _) => { _frame++; InvalidateVisual(); };
+        _t.Tick += (_, _) => { if (Motion.Still) return; _frame++; InvalidateVisual(); };
         IsVisibleChanged += (_, _) => Update();
     }
     void Update() { _t.Interval = TimeSpan.FromMilliseconds(130 * Motion.Slow); _t.IsEnabled = _playing && IsVisible; }
@@ -39,7 +39,6 @@ public sealed class EqBars : FrameworkElement
 /// <summary>How much is used: blue, orange from 75%, red from 90%.</summary>
 public sealed class UsedBar : FrameworkElement
 {
-    static readonly Brush Track = new SolidColorBrush(Color.FromArgb(0x24, 255, 255, 255));
     Limit? _limit;
     public Limit? Limit { get => _limit; set { if (_limit == value) return; _limit = value; InvalidateVisual(); } }
 
@@ -48,7 +47,7 @@ public sealed class UsedBar : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(Track, null, new Rect(0, 0, w, h), h / 2, h / 2);
+        dc.DrawRoundedRectangle((Brush)FindResource("Track"), null, new Rect(0, 0, w, h), h / 2, h / 2);
         if (_limit is { Used: > 0.005 } l) dc.DrawRoundedRectangle(new SolidColorBrush(Colour(l.Used)), null, new Rect(0, 0, Math.Max(h, w * l.Used), h), h / 2, h / 2);
     }
 }
@@ -77,7 +76,7 @@ public sealed class UsedDial : FrameworkElement
         if (r <= 0) return;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
         var colour = l == null ? Colors.White : UsedBar.Colour(l.Used);
-        dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(l == null ? (byte)0x14 : (byte)0x26, colour.R, colour.G, colour.B)), Line), c, r, r);
+        dc.DrawEllipse(null, new Pen(l == null ? (Brush)FindResource("Hover") : new SolidColorBrush(Color.FromArgb(0x26, colour.R, colour.G, colour.B)), Line), c, r, r);
         double v = Math.Clamp((l?.Used ?? 0) * Sweep, 0, 0.9999), a = v * 2 * Math.PI;
         if (v < 0.005) return;
         var g = new StreamGeometry();
@@ -111,12 +110,12 @@ public sealed class WeekBars : FrameworkElement
         {
             double x = step * (i + 0.5) - wide / 2, share = most > 0 ? _days[i] / most : 0, h = share > 0 ? Math.Max(wide, high * share * Sweep) : wide * 0.5;
             // A day without any is a small mark, so that the week can still be counted.
-            var fill = new SolidColorBrush(share <= 0 ? Color.FromArgb(0x24, 255, 255, 255) : Color.FromArgb(i == 6 ? (byte)0xFF : (byte)0x96, colour.R, colour.G, colour.B));
+            var fill = share <= 0 ? (Brush)FindResource("Track") : new SolidColorBrush(Color.FromArgb(i == 6 ? (byte)0xFF : (byte)0x96, colour.R, colour.G, colour.B));
             double round = Math.Min(wide, h) / 2;
             dc.DrawRoundedRectangle(fill, null, new Rect(x, high - Math.Min(h, high), wide, Math.Min(h, high)), round, round);
             if (!Letters) continue;
             string day = DateTime.Today.AddDays(i - 6).ToString("ddd", System.Globalization.CultureInfo.InvariantCulture)[..1];
-            var t = new FormattedText(day, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new("Segoe UI Variable Text, Segoe UI"), 11, new SolidColorBrush(Color.FromArgb(i == 6 ? (byte)0xFF : (byte)0x8C, 255, 255, 255)), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            var t = new FormattedText(day, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new("Segoe UI Variable Text, Segoe UI"), 11, (Brush)FindResource(i == 6 ? "Text" : "Dim"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(t, new(x + wide / 2 - t.Width / 2, high + 5));
         }
     }
@@ -129,14 +128,13 @@ public sealed class Ring : FrameworkElement
     public double Value { get => (double)GetValue(ValueProperty); set { if (Math.Abs(Value - value) >= 0.0005) SetValue(ValueProperty, value); } }
     public double Thickness { get; set; } = 3;
     public Brush Fill { get; set; } = Brushes.White;
-    static readonly Brush Track = new SolidColorBrush(Color.FromArgb(0x28, 255, 255, 255));
 
     protected override void OnRender(DrawingContext dc)
     {
         double r = (Math.Min(ActualWidth, ActualHeight) - Thickness) / 2;
         if (r <= 0) return;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
-        dc.DrawEllipse(null, new Pen(Track, Thickness), c, r, r);
+        dc.DrawEllipse(null, new Pen((Brush)FindResource("Track"), Thickness), c, r, r);
         double v = Math.Clamp(Value, 0, 0.9999);
         if (v <= 0.001) return;
         double a = v * 2 * Math.PI;
@@ -220,6 +218,19 @@ public sealed class Settings
     /// <summary>What is on the Home page, left to right.</summary>
     public List<string> Home { get; set; } = ["music", "crew", "weather"];
     public Place? Place { get; set; }
+    /// <summary>How times, dates and temperatures are written, see <see cref="Local"/>. Empty is like Windows.</summary>
+    public string Degrees { get; set; } = "";
+    public string Hours { get; set; } = "";
+    public bool AmPm { get; set; } = true;
+    public bool Seconds { get; set; }
+    public string DateOrder { get; set; } = "";
+    public bool Weekday { get; set; } = true;
+    /// <summary>The date next to the clock.</summary>
+    public bool ShowDate { get; set; } = true;
+    public string WeekStart { get; set; } = "";
+    public bool WeekNumbers { get; set; }
+    /// <summary>Said through Changed when any of these was.</summary>
+    public const string LocalChanged = "Local";
     public bool Dock { get; set; } = true;
     /// <summary>Slide the dock away while a window needs the space. Otherwise room is kept for it.</summary>
     public bool DockHides { get; set; } = true;
@@ -229,8 +240,12 @@ public sealed class Settings
     public bool AltTab { get; set; } = true;
     /// <summary>Show on each icon in the dock how much is new.</summary>
     public bool Badges { get; set; } = true;
-    /// <summary>Show the time, network, sound and battery in a bar along the top instead of at the end of the dock.</summary>
+    /// <summary>A bar along the top, with the app in use, menus, switches and the time, which is no longer at the end of the dock then.</summary>
     public bool TopBar { get; set; }
+    /// <summary>One of <see cref="NockleApp.BarStyle"/>.</summary>
+    public string BarStyle { get; set; } = NockleApp.BarStyle.Islands;
+    /// <summary>Notifications don't pop up. They are in the calendar panel afterwards.</summary>
+    public bool Quiet { get; set; }
     /// <summary>The same as DockHides for the top bar, which comes back when the mouse is pushed against the top of the screen.</summary>
     public bool BarHides { get; set; } = true;
     /// <summary>Show the volume, the brightness and notifications in the notch instead of in Windows' own pop-ups.</summary>
@@ -241,8 +256,30 @@ public sealed class Settings
     /// <summary>The newest version there is, and the one you were told about.</summary>
     public string? Newest { get; set; }
     public string? ToldAbout { get; set; }
-    /// <summary>Everything is made of glass instead of black.</summary>
-    public bool Glass { get; set; }
+    /// <summary>One of <see cref="NockleApp.Outfit"/>.</summary>
+    public string Look { get; set; } = "nockle";
+    /// <summary>How it was saved before there was more than one look.</summary>
+    public bool Glass { get => Look == "glass"; set { if (value) Look = "glass"; else if (Glass) Look = "nockle"; } }
+    /// <summary>The glass, from 0 for clear to 100 for frosted, and its colour. Empty for none.</summary>
+    public double Frost { get; set; } = Skin.Frosted;
+    /// <summary>How much the edge of the glass bends, how bright the light on it is, and its shadow. 50 is how it comes, 0 none, 100 twice as much.</summary>
+    public double Bend { get; set; } = 50;
+    public double Shine { get; set; } = 50;
+    public double Shadow { get; set; } = 50;
+    public string Tint { get; set; } = "";
+    public string Accent { get; set; } = Outfit.Accents[0];
+    /// <summary>How round the corners are, those of the dock in units. All others go along.</summary>
+    public double Round { get; set; } = Skin.Rounded;
+    public double IconSize { get; set; } = Skin.Usual;
+    /// <summary>The icons in the dock: "normal", "dark", "clear" or "tinted".</summary>
+    public string IconStyle { get; set; } = "normal";
+    /// <summary>How much larger an icon in the dock gets under the mouse, in percent.</summary>
+    public double Grow { get; set; } = Skin.Growing;
+    /// <summary>How things move: "off", "calm", "normal" or "lively".</summary>
+    public string Moves { get; set; } = "normal";
+    /// <summary>The Light look while Windows is light, and this one while it is dark.</summary>
+    public bool FollowWindows { get; set; }
+    public string AtDark { get; set; } = "nockle";
     /// <summary>The notch floats a little below the top of the screen instead of hanging from it.</summary>
     public bool Floating { get; set; }
     /// <summary>Which screen the notch and the dock are on. Null for Windows' main one.</summary>
@@ -272,9 +309,23 @@ public sealed class Settings
     static string FilePath => Paths.File("settings.json");
     public static Settings Load()
     {
-        try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
+        try { if (File.Exists(FilePath)) return (JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new()).Mended(); }
         catch (Exception ex) { Log.Write("Settings: " + ex.Message); }
         return new();
+    }
+    /// <summary>Whatever somebody wrote into the file by hand: nothing is missing, and every look is one there is.</summary>
+    internal Settings Mended()
+    {
+        var fresh = new Settings();
+        foreach (var p in typeof(Settings).GetProperties()) if (p.CanWrite && p.GetValue(this) == null && p.GetValue(fresh) is { } usual) p.SetValue(this, usual);
+        (Look, AtDark) = (Outfit.Of(Look).Id, Outfit.Of(AtDark).Id);
+        if (IconPaint.All.All(i => i.Id != IconStyle)) IconStyle = fresh.IconStyle;
+        if (Motion.All.All(m => m.Id != Moves)) Moves = fresh.Moves;
+        if (!Local.AllDegrees.Contains(Degrees)) Degrees = "";
+        if (!Local.AllHours.Contains(Hours)) Hours = "";
+        if (!Local.AllOrders.Contains(DateOrder)) DateOrder = "";
+        if (!Local.AllStarts.Contains(WeekStart)) WeekStart = "";
+        return this;
     }
     public void Save() => File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
 

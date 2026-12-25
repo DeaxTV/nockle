@@ -42,26 +42,33 @@ public sealed class DockItem(string id, DockKind kind)
 /// </summary>
 public static class Lens
 {
-    public const double Reach = 150, Grow = 0.7;
-    public static double At(double x, double mouse, double amount)
+    public const double Reach = 150;
+    public static double Grow => Skin.Grow;
+    public static double At(double x, double mouse, double amount) => At(x, mouse, amount, Grow);
+    public static double At(double x, double mouse, double amount, double grow)
     {
         double d = x - mouse, a = Math.Min(Math.Abs(d), Reach);
-        return x + amount * Grow * Math.Sign(d) * (a / 2 + Reach / (2 * Math.PI) * Math.Sin(Math.PI * a / Reach));
+        return x + amount * grow * Math.Sign(d) * (a / 2 + Reach / (2 * Math.PI) * Math.Sin(Math.PI * a / Reach));
     }
 }
 
 /// <summary>Draws the dock and turns mouse movements into what the user meant. It knows nothing about Windows itself.</summary>
 public sealed class DockView : FrameworkElement
 {
-    public const double Icon = 50, Slot = 58, PillH = 68, Gap = 8, Pad = 9, Foot = 11, Tall = 176;
-    static readonly Brush Pill = B(0xFF, 6, 6, 7), Hit = B(1, 0, 0, 0), Dim = B(0x30, 255, 255, 255), Bubble = B(0xF4, 0x1C, 0x1C, 0x1F), Light = B(0xFF, 0xF5, 0xF5, 0xF7), Blank = B(0xFF, 0x3A, 0x3A, 0x42), DotOn = B(0xFF, 0xF5, 0xF5, 0xF7), DotOff = B(0xFF, 0x8A, 0x8A, 0x94), DotCall = B(0xFF, 0xFF, 0x9F, 0x43), Glow = B(0x22, 255, 255, 255);
+    public const double Gap = 8, Pad = 9, Foot = 11;
+    /// <summary>These go with the size of the icons. Tall leaves room for one that has grown under the mouse, and its name.</summary>
+    public static double Icon => Skin.Size;
+    public static double Slot => Icon * 1.16;
+    public static double PillH => Icon + 18;
+    public static double Tall => Math.Ceiling(Icon * (1 + Lens.Grow) + 91);
+    static readonly Brush Pill = Skin.Dock["Face"], Hit = B(1, 0, 0, 0), Dim = Skin.Dock["Track"], Bubble = Skin.Dock["Menu"], Light = Skin.Dock["Text"], Blank = Skin.Dock["Blank"], DotOn = Skin.Dock["Text"], DotOff = Skin.Dock["Dot"], DotCall = B(0xFF, 0xFF, 0x9F, 0x43), Glow = Skin.Dock["Hover"];
     static readonly Brush Paper = B(0xFF, 0xF6, 0xF6, 0xF8), Ink = B(0xFF, 0x1C, 0x1C, 0x1F), Shade = B(0x50, 0, 0, 0);
-    static readonly Pen Edge = new(B(0x38, 255, 255, 255), 1);
+    static readonly Pen Edge = new(Skin.Dock["Rim"], 1), BubbleEdge = new(Skin.Dock["Line"], 1);
     static readonly Typeface Face = new(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
     /// <summary>Where the surface was just drawn. Empty while it is out of sight.</summary>
     public Action<Rect> Drawn { get; set; } = _ => { };
-    public const double Corner = 22;
+    public static double Corner => Math.Min(Skin.Round, PillH / 2);
 
     public List<DockItem> Items { get; } = [];
     public Action<DockItem>? Clicked, MenuFor, Unpinned;
@@ -82,6 +89,8 @@ public sealed class DockView : FrameworkElement
 
     /// <summary>Slid into view, or tucked under the edge of the screen.</summary>
     public bool Shown { get => _shown; set { if (_shown == value) return; _shown = value; Wake(); } }
+    /// <summary>It leaves as slowly as the notch and the top bar do for a full screen app, not as fast as for a window.</summary>
+    public bool Gently { get; set; }
     /// <summary>Whether the very edge of the screen answers to the dock.</summary>
     public bool EdgeOn { get => _edge; set { if (_edge == value) return; _edge = value; InvalidateVisual(); } }
     public bool Hovered { get; private set; }
@@ -200,7 +209,9 @@ public sealed class DockView : FrameworkElement
         if (now == _last) return;
         double dt = _last == default ? 1 / 240.0 : Math.Min(0.05, (now - _last).TotalSeconds);
         _last = now;
-        if (!Step(dt)) { CompositionTarget.Rendering -= Frame; _running = false; }
+        bool more = Step(dt);
+        for (int k = 0; k < 400 && more && Motion.Still && _drag == null; k++) more = Step(0.02); // straight to where it ends
+        if (!more) { CompositionTarget.Rendering -= Frame; _running = false; }
         InvalidateVisual();
     }
 
@@ -217,7 +228,7 @@ public sealed class DockView : FrameworkElement
         To(ref _amount, Hovered && _drag == null && _shown && !_flat ? 1 : 0, Hovered ? 13 : 10);
 
         // The slide is a real spring, with a touch of bounce on the way in.
-        double goal = _shown ? 0 : PillH + Gap + 8, stiff = _shown ? 420 : 520, damp = _shown ? 30 : 46;
+        double goal = _shown ? 0 : PillH + Gap + 8, stiff = _shown ? 420 : Gently ? 230 : 520, damp = _shown ? 30 : Gently ? 30.5 : 46;
         for (int k = 0; k < 4; k++) { _speed += ((goal - _slide) * stiff - _speed * damp) * dt / 4; _slide += _speed * dt / 4; }
         if (Math.Abs(goal - _slide) < 0.05 && Math.Abs(_speed) < 1) (_slide, _speed) = (goal, 0); else busy = true;
 
@@ -250,7 +261,7 @@ public sealed class DockView : FrameworkElement
 
     // ---------- drawing ----------
 
-    double Floor => ActualHeight - Gap + _slide;
+    internal double Floor => ActualHeight - Gap + _slide;
     (double L, double R) Ends(DockItem i) => (Lens.At(i.X + i.Offset, _mouse, _amount), Lens.At(i.X + i.Offset + i.Slot * i.Wide, _mouse, _amount));
 
     protected override void OnRender(DrawingContext dc)
@@ -263,14 +274,14 @@ public sealed class DockView : FrameworkElement
         if (_slide > PillH + Gap + 4) { Drawn(Rect.Empty); return; }
         if (_shown && _edge) dc.DrawRectangle(Hit, null, new Rect(l, Math.Min(floor, ActualHeight - 2), r - l, Math.Max(2, ActualHeight - floor)));
 
-        dc.DrawRoundedRectangle(Skin.Face(Pill), Skin.Glass ? null : Edge, new Rect(l + 0.5, floor - PillH + 0.5, r - l - 1, PillH - 1), Corner, Corner);
+        dc.DrawRoundedRectangle(Pill, Edge, new Rect(l + 0.5, floor - PillH + 0.5, r - l - 1, PillH - 1), Corner, Corner);
         Drawn(new(l, floor - PillH, r - l, PillH));
 
         DockItem? over = _drag == null && Hovered ? ItemAt(_at) : null;
         foreach (var i in Items)
         {
             var (a, b) = Ends(i);
-            if (i.Kind == DockKind.Line) { dc.PushOpacity(i.Wide); dc.DrawRectangle(Dim, null, new Rect((a + b) / 2 - 0.5, floor - PillH + 17, 1, PillH - 34)); dc.Pop(); continue; }
+            if (i.Kind == DockKind.Line) { dc.PushOpacity(i.Wide); dc.DrawRectangle(Dim, null, new Rect((a + b) / 2 - 0.5, floor - PillH * 0.75, 1, PillH * 0.5)); dc.Pop(); continue; }
             if (i.Kind == DockKind.Status) { DrawStatus(dc, i, a, b, floor); continue; }
             double size = (b - a) * Icon / Slot;
             // Nothing between the icons falls through to the window behind.
@@ -340,7 +351,7 @@ public sealed class DockView : FrameworkElement
         t.Trimming = TextTrimming.CharacterEllipsis;
         double w = t.Width + 22, left = Math.Clamp(x - w / 2, 2, Math.Max(2, ActualWidth - w - 2));
         dc.PushOpacity(opacity);
-        dc.DrawRoundedRectangle(Bubble, Edge, new Rect(left, bottom - 28, w, 28), 9, 9);
+        dc.DrawRoundedRectangle(Bubble, BubbleEdge, new Rect(left, bottom - 28, w, 28), Math.Min(14, Skin.Of(9)), Math.Min(14, Skin.Of(9)));
         dc.DrawText(t, new Point(left + 11, bottom - 14 - t.Height / 2));
         dc.Pop();
     }
@@ -354,7 +365,7 @@ public sealed class DockView : FrameworkElement
         if (i.Hot > 0.01)
         {
             dc.PushOpacity(i.Hot);
-            dc.DrawRoundedRectangle(Glow, null, new Rect(a + 1, middle - 23, Math.Max(0, b - a - 2), 46), 12, 12);
+            dc.DrawRoundedRectangle(Glow, null, new Rect(a + 1, middle - Math.Min(46, PillH - 10) / 2, Math.Max(0, b - a - 2), Math.Min(46, PillH - 10)), Skin.Of(12), Skin.Of(12));
             dc.Pop();
         }
         dc.PushTransform(new TranslateTransform((a + b) / 2, middle));
@@ -363,7 +374,7 @@ public sealed class DockView : FrameworkElement
         void Put(FormattedText t, double y) => dc.DrawText(t, new Point(-t.Width / 2, y - t.Height / 2));
         if (f.Behind.Length > 0) { dc.PushOpacity(0.3); Put(Symbol(f.Behind, f.Size), 0); dc.Pop(); }
         if (f.Glyph.Length > 0) { dc.PushOpacity(f.Strength + (1 - f.Strength) * i.Hot); Put(Symbol(f.Glyph, f.Size), 0); dc.Pop(); }
-        if (f.Top.Length > 0) Put(Text(f.Top, 14), -8);
+        if (f.Top.Length > 0) Put(Text(f.Top, 14), f.Bottom.Length > 0 ? -8 : 0);
         if (f.Bottom.Length > 0) { dc.PushOpacity(0.62); Put(Text(f.Bottom, 11.5), 9.5); dc.Pop(); }
         if (f.Level is { } level)
         {

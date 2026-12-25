@@ -7,8 +7,14 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        if (args is ["--guard", var pid]) Guard(int.Parse(pid));
-        else App.Main();
+        if (args is ["--guard", var pid]) { Guard(int.Parse(pid)); return; }
+        if (args is ["--again", var last])
+        {
+            // The one before has to be gone first: there is only ever one.
+            try { using var p = Process.GetProcessById(int.Parse(last)); if (!p.WaitForExit(15_000)) return; }
+            catch (ArgumentException) { }
+        }
+        App.Main();
     }
 
     static bool _guarded;

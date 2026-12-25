@@ -16,6 +16,18 @@ foreach ($part in 'host\fxr', 'shared\Microsoft.NETCore.App', 'shared\Microsoft.
     New-Item -ItemType Directory -Force "$app\dotnet\$part" | Out-Null
     Copy-Item $newest.FullName "$app\dotnet\$part" -Recurse
 }
+# Without what Nockle has no use for: Windows Forms, other garbage collectors and the tools for finding errors.
+# What is left out must not be in .NET's own lists either, or it doesn't start.
+$unused = '^(System\.Windows\.Forms.*|WindowsFormsIntegration.*|System\.Design|System\.Drawing\.Design|Microsoft\.VisualBasic\.Forms.*|System\.DirectoryServices|mscordaccore.*|mscordbi|Microsoft\.DiaSymReader.*|clrgc|clrgcexp|createdump)\.(dll|exe)$'
+foreach ($dir in Get-ChildItem "$app\dotnet\shared\*" -Directory | Get-ChildItem -Directory) {
+    Get-ChildItem $dir.FullName -Recurse -File | Where-Object Name -Match $unused | Remove-Item
+    $list = (Get-ChildItem $dir.FullName -Filter *.deps.json).FullName
+    $json = Get-Content $list -Raw | ConvertFrom-Json
+    foreach ($target in $json.targets.PSObject.Properties.Value) { foreach ($lib in $target.PSObject.Properties.Value) { foreach ($kind in 'runtime', 'native', 'resources') {
+        if ($lib.$kind) { foreach ($file in @($lib.$kind.PSObject.Properties.Name)) { if (($file -split '/')[-1] -match $unused) { $lib.$kind.PSObject.Properties.Remove($file) } } }
+    } } }
+    [IO.File]::WriteAllText($list, ($json | ConvertTo-Json -Depth 20))
+}
 Copy-Item "$net\LICENSE.txt", "$net\ThirdPartyNotices.txt" "$app\dotnet"
 Copy-Item "$PSScriptRoot\LICENSE" "$app\LICENSE.txt"
 

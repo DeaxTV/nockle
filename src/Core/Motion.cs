@@ -15,7 +15,7 @@ public sealed class Spring : EasingFunctionBase
     protected override double EaseInCore(double t)
     {
         if (t >= 1) return 1;
-        double z = Math.Clamp(Damping, 0.1, 0.999), w = 6.2 / z, wd = w * Math.Sqrt(1 - z * z);
+        double z = Math.Clamp(Motion.Bounce(Damping), 0.1, 0.999), w = 6.2 / z, wd = w * Math.Sqrt(1 - z * z);
         return 1 - Math.Exp(-z * w * t) * (Math.Cos(wd * t) + z * w / wd * Math.Sin(wd * t));
     }
     protected override Freezable CreateInstanceCore() => new Spring();
@@ -24,9 +24,20 @@ public sealed class Spring : EasingFunctionBase
 public static class Motion
 {
     /// <summary>Everything jumps straight to its end state.</summary>
-    public static bool Off { get; set; }
+    public static bool Off { get => _off || Still; set => _off = value; }
+    static bool _off;
     /// <summary>Everything takes this many times as long.</summary>
     public static double Slow { get; set; } = 1;
+
+    /// <summary>How lively everything is, as you chose it.</summary>
+    public static readonly (string Id, string Name)[] All = [("off", "Off"), ("calm", "Calm"), ("normal", "Normal"), ("lively", "Lively")];
+    public static string Mood { get; set; } = "normal";
+    /// <summary>Windows was told to show no animations, and that counts for us too.</summary>
+    internal static Func<bool> NotInWindows { get; set; } = () => !SystemParameters.ClientAreaAnimation;
+    /// <summary>Nothing is to move, not even the characters.</summary>
+    public static bool Still => Mood == "off" || NotInWindows();
+    internal static double Bounce(double damping) => Mood switch { "calm" => 1 - (1 - damping) * 0.3, "lively" => Math.Min(damping, Math.Max(0.3, 1 - (1 - damping) * 1.2)), _ => damping };
+    internal static double Time => Slow * Mood switch { "calm" => 1.2, "lively" => 0.92, _ => 1 };
 
     public static void To(IAnimatable on, DependencyProperty p, double value, int ms, double damping = 1, int delay = 0, double? from = null, Action? then = null)
     {
@@ -37,7 +48,7 @@ public static class Motion
             then?.Invoke();
             return;
         }
-        var a = new DoubleAnimation(value, TimeSpan.FromMilliseconds(ms * Slow)) { From = from, BeginTime = TimeSpan.FromMilliseconds(delay * Slow), EasingFunction = new Spring { Damping = damping } };
+        var a = new DoubleAnimation(value, TimeSpan.FromMilliseconds(ms * Time)) { From = from, BeginTime = TimeSpan.FromMilliseconds(delay * Time), EasingFunction = new Spring { Damping = damping } };
         if (then != null) a.Completed += (_, _) => then();
         // While waiting for its turn, the element already sits at the start value.
         if (from is { } f && delay > 0) { on.BeginAnimation(p, null); ((DependencyObject)on).SetValue(p, f); }
@@ -52,7 +63,7 @@ public static class Motion
         var a = new DoubleAnimationUsingKeyFrames();
         int at = 0;
         foreach (var (to, ms, how) in steps)
-            a.KeyFrames.Add(ms == 0 ? new DiscreteDoubleKeyFrame(to, TimeSpan.FromMilliseconds(at * Slow)) : new EasingDoubleKeyFrame(to, TimeSpan.FromMilliseconds((at += ms) * Slow)) { EasingFunction = how });
+            a.KeyFrames.Add(ms == 0 ? new DiscreteDoubleKeyFrame(to, TimeSpan.FromMilliseconds(at * Time)) : new EasingDoubleKeyFrame(to, TimeSpan.FromMilliseconds((at += ms) * Time)) { EasingFunction = how });
         if (then != null) a.Completed += (_, _) => then();
         on.BeginAnimation(p, a);
     }

@@ -129,7 +129,7 @@ public sealed record SettingsPage(string Open, string Glyph, string Name, string
     /// <summary>Found by their English and Turkish names and by what people call them.</summary>
     public static readonly SettingsPage[] All =
     [
-        new(Ours, "\uE713", "Nockle settings", "notch,dock,ayarlar,çentik,badges,alt tab,top bar,screenshots,start with windows"),
+        new(Ours, "\uE713", "Nockle settings", "notch,dock,ayarlar,çentik,badges,alt tab,top bar,screenshots,extensions,eklentiler,start with windows"),
         P("bluetooth", 0xE702, "Bluetooth", "headphones,kulaklık,devices,cihazlar"),
         P("network-wifi", 0xE701, "Wi-Fi", "wifi,wireless,kablosuz,internet"),
         P("network", 0xE774, "Network and internet", "ağ,internet"),

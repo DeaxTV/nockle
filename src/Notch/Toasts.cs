@@ -11,9 +11,19 @@ namespace NockleApp;
 
 /// <param name="Id">When it arrived. Windows' own numbers are used again once one is removed, so they can't tell what is new.</param>
 /// <param name="App">Windows' id for the app that sent it.</param>
-/// <param name="Asks">It has buttons or needs an answer, like a call or an alarm.</param>
-public record Toast(long Id, string App, string Title, string Body, DateTime At, bool Asks)
+public record Toast(long Id, string App, string Title, string Body, DateTime At)
 {
+    /// <summary>A call or an alarm, which can't wait.</summary>
+    public bool Urgent { get; init; }
+    /// <summary>How many buttons it has.</summary>
+    public int Buttons { get; init; }
+    /// <summary>What can be chosen from its list, if it has one.</summary>
+    public IReadOnlyList<string> Choices { get; init; } = [];
+    /// <summary>It wants more than a press: something to be written, or several lists. There isn't enough time for that in the notch.</summary>
+    public bool Long { get; init; }
+    /// <summary>Only Windows can show it.</summary>
+    public bool Theirs => Urgent || Long;
+
     /// <summary>Null when it says nothing.</summary>
     public static Toast? Parse(long id, string app, string xml, long arrived)
     {
@@ -22,9 +32,15 @@ public record Toast(long Id, string App, string Title, string Body, DateTime At,
             var root = XDocument.Parse(xml).Root!;
             var said = root.Descendants("text").Where(t => t.Parent?.Name.LocalName != "group" && (string?)t.Attribute("placement") != "attribution").Select(t => string.Join(' ', t.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(t => t.Length > 0).ToList();
             if (said.Count == 0) return null;
-            // Those in its right-click menu, like "turn off for this site", don't count.
-            bool asks = root.Elements("actions").Elements().Any(a => (string?)a.Attribute("placement") != "contextMenu") || (string?)root.Attribute("scenario") is not (null or "default" or "");
-            return new(id, app, said[0], string.Join("  ", said.Skip(1)), arrived > 0 ? DateTime.FromFileTime(arrived) : DateTime.Now, asks);
+            var asks = root.Elements("actions").Elements().ToList();
+            var lists = asks.Where(a => a.Name.LocalName == "input" && (string?)a.Attribute("type") == "selection").ToList();
+            return new(id, app, said[0], string.Join("  ", said.Skip(1)), arrived > 0 ? DateTime.FromFileTime(arrived) : DateTime.Now)
+            {
+                Urgent = (string?)root.Attribute("scenario") is "alarm" or "incomingCall" or "urgent",
+                Buttons = asks.Count(a => a.Name.LocalName == "action" && (string?)a.Attribute("placement") != "contextMenu"), // not those in its right-click menu, like "turn off for this site"
+                Choices = [.. lists.Take(1).Elements("selection").Select(s => (string?)s.Attribute("content") ?? "")],
+                Long = lists.Count > 1 || asks.Any(a => a.Name.LocalName == "input" && !lists.Contains(a)),
+            };
         }
         catch (XmlException) { return null; }
     }
@@ -83,7 +99,7 @@ public static class ToastLog
 
 /// <summary>
 /// Windows' own pop-ups for the volume, the brightness and notifications. While the notch can show the same thing, they are
-/// moved out of sight. Whatever isn't understood, needs an answer, or comes while the notch is away stays where Windows puts it.
+/// moved out of sight. Whatever isn't understood, can't wait, or comes while the notch is away stays where Windows puts it.
 /// </summary>
 public sealed class PopUps : IDisposable
 {
@@ -94,14 +110,20 @@ public sealed class PopUps : IDisposable
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
     /// <summary>Kept ready by Windows but not on the screen.</summary>
-    static bool Waiting(IntPtr h) => DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0;
+    internal static bool Waiting(IntPtr h) => DwmGetWindowAttribute(h, 14, out int cloaked, 4) == 0 && cloaked != 0;
+
+    internal static bool SameProgram(IntPtr a, IntPtr b) { GetWindowThreadProcessId(a, out uint p); GetWindowThreadProcessId(b, out uint q); return p == q; }
 
     static int Away => Display.OutOfSight;
     readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
     readonly Func<bool> _can;
-    readonly Action<Toast> _tell;
+    readonly Action<Toast, ToastAnswer?> _tell;
     readonly Action<bool> _level;
     readonly Func<Toast, Task<bool>> _known;
+    /// <summary>Notifications don't pop up at all, neither here nor there.</summary>
+    public bool Quiet { get; set; }
+    /// <summary>The notch shows them, and the volume. Otherwise this is only here to keep them quiet.</summary>
+    public bool Shows { get; set; } = true;
     readonly Proc _seen;
     readonly List<IntPtr> _hooks = [];
     (uint Explorer, uint Host) _watched;
@@ -115,7 +137,7 @@ public sealed class PopUps : IDisposable
     /// <param name="can">Whether the notch is free to show something.</param>
     /// <param name="level">True for the volume, false for the brightness.</param>
     /// <param name="known">Whether the notch shows what it is about already.</param>
-    public PopUps(Func<bool> can, Action<Toast> tell, Action<bool> level, Func<Toast, Task<bool>> known)
+    public PopUps(Func<bool> can, Action<Toast, ToastAnswer?> tell, Action<bool> level, Func<Toast, Task<bool>> known)
     {
         (_can, _tell, _level, _known, _seen) = (can, tell, level, known, Seen);
         (_sound, _light) = (Volume.Read(), Brightness.Read());
@@ -165,18 +187,21 @@ public sealed class PopUps : IDisposable
         bool key = new[] { 0xAD, 0xAE, 0xAF }.Any(k => GetAsyncKeyState(k) != 0);
         bool volume = sound != null && (key || sound != _sound), other = !volume && light != null && light != _light;
         (_sound, _light) = (sound, light);
-        if (!(volume || other) || !_can()) return;
+        if (!(volume || other) || !Shows || !_can()) return;
         Native.MoveTo(h, r.L, Away);
         _level(volume);
     }
 
     /// <summary>Only what came just now counts. An older one, that came while the notch was away, has been and gone.</summary>
-    internal static bool ForNotch(List<Toast> news) => news.Count > 0 && !news.Any(t => t.Asks && news[0].Id - t.Id < 3 * TimeSpan.TicksPerSecond);
+    internal static bool ForNotch(List<Toast> news) => news.Count > 0 && !news.Any(t => t.Theirs && news[0].Id - t.Id < 3 * TimeSpan.TicksPerSecond);
+
+    /// <summary>While it is quiet: everything but a call or an alarm.</summary>
+    internal static bool Hushed(List<Toast> news) => !news.Any(t => t.Urgent);
 
     async void Pop(IntPtr h, Native.RECT r)
     {
         _wanted = (r.L, r.T);
-        if (DateTime.Now < _leaveUntil || !_can()) return;
+        if (DateTime.Now < _leaveUntil || !Quiet && (!Shows || !_can())) return;
         Native.MoveTo(h, r.L, Away);
         if (_deciding) return;
         _deciding = true;
@@ -186,14 +211,37 @@ public sealed class PopUps : IDisposable
             for (int i = 0; i < 12; i++) { if (ToastLog.Read(last, 5) is not { } l) break; if (l.Count > 0) return l; Thread.Sleep(20); }
             return [];
         });
-        bool known = news.Count > 0 && await _known(news[0]);
+        if (Quiet && Hushed(news)) { _deciding = false; if (news.Count > 0) _last = news[0].Id; return; }
+        bool known = news.Count > 0 && await _known(news[0]), forNotch = !known && Shows && ForNotch(news);
+        var answer = forNotch && news[0].Buttons > 0 ? await Hold(h, news[0]) : null;
+        if (forNotch && news[0].Buttons > 0 && answer == null) { forNotch = false; Log.Write("Notifications: the buttons weren't found, so Windows shows it"); }
         _deciding = false;
         if (news.Count > 0) _last = news[0].Id;
         else if (DateTime.Now < _shownUntil) return; // the same one, only moved
         if (known) { _shownUntil = DateTime.Now.AddSeconds(8); return; }
-        if (ForNotch(news) && _can()) { _shownUntil = DateTime.Now.AddSeconds(8); _tell(news[0]); return; }
+        if (forNotch && _can()) { _shownUntil = DateTime.Now.AddSeconds(8); _tell(news[0], answer); return; }
+        GiveBack(h);
+    }
+
+    void GiveBack(IntPtr h)
+    {
         _leaveUntil = DateTime.Now.AddSeconds(8);
         Native.MoveTo(h, _wanted.X, _wanted.Y);
+    }
+
+    /// <summary>Takes hold of its buttons, while it is out of sight.</summary>
+    async Task<ToastAnswer?> Hold(IntPtr h, Toast t)
+    {
+        if (await Task.Run(() => ToastHands.Find(h, t)) is not var (buttons, chosen)) return null;
+        bool There() => Panels.IsWindowVisible(h) && !Waiting(h);
+        return new(buttons, t.Choices, chosen, There, async (button, choice) =>
+        {
+            if (await Task.Run(() => ToastHands.Press(h, t, button, choice))) return true;
+            Log.Write("Notifications: a button couldn't be pressed");
+            if (!There()) return false;
+            GiveBack(h); // it can be answered there
+            return true;
+        });
     }
     DateTime _shownUntil;
 

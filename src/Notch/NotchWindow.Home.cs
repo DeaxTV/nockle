@@ -43,7 +43,7 @@ public partial class NotchWindow
             card.MouseLeave += (_, _) => Motion.Grow(what, 1, 420, 0.7);
         }
         Leans(MediaCard, Cover, 1.05);
-        CoverFrame.SizeChanged += (_, e) => CoverFrame.Clip = new RectangleGeometry(new Rect(e.NewSize), 18, 18);
+        CoverFrame.SizeChanged += (_, e) => Round(e.NewSize);
         SongTrack.SizeChanged += (_, _) => SetBar();
         Leans(TimerCard, (FrameworkElement)BigRing.Parent, 1.04);
         WeatherCard.MouseEnter += (_, _) => { Motion.Hop(SkyNow, 5, 120); Motion.Grow(Degrees, 1.08, 420, 0.5); };
@@ -95,7 +95,8 @@ public partial class NotchWindow
     List<Widget> OnBoard()
     {
         List<Widget> on = [.. _settings.Home.Select(id => _widgets.FirstOrDefault(w => w.Id == id)).OfType<Widget>().Distinct().Where(Available)];
-        return on.Count > 0 ? on : [_widgets.First(w => w.Id == "timer")];
+        // Something else that is switched on, before there is nothing at all.
+        return on.Count > 0 ? on : [.. _widgets.Where(Available).TakeLast(1)];
     }
 
     /// <summary>Whatever is chosen always fills the whole row.</summary>
@@ -108,6 +109,8 @@ public partial class NotchWindow
     void ShowHome()
     {
         ShowCrew();
+        Show(HomeEmpty, !_widgets.Any(Available));
+        Show(EditButton, _tab == 0 && !_editing && _widgets.Any(Available));
         foreach (var w in _widgets) Show(w.Face, false);
         foreach (var (w, x, width) in Spread(OnBoard()))
         {
@@ -125,7 +128,7 @@ public partial class NotchWindow
         _editing = !_editing;
         Show(Board, !_editing);
         Show(EditPanel, _editing);
-        Show(EditButton, !_editing && _tab == 0);
+        Show(EditButton, !_editing && _tab == 0 && _widgets.Any(Available));
         Show(DoneButton, _editing);
         if (_editing)
         {
@@ -201,15 +204,15 @@ public partial class NotchWindow
 
     Border EditCard(Widget w)
     {
-        var remove = new Button { Style = (Style)FindResource("Round"), Content = new Border { Width = 10, Height = 2, CornerRadius = new(1), Background = Brushes.White }, Background = Hex(0x4A, 0x4A, 0x52), Width = 24, Height = 24, Margin = new(9), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ToolTip = "Take it off Home" };
+        var remove = new Button { Style = (Style)FindResource("Round"), Content = new Border { Width = 10, Height = 2, CornerRadius = new(1), Background = Skin.Notch["Text"] }, Background = Skin.Notch["Small"], Width = 24, Height = 24, Margin = new(9), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, ToolTip = "Take it off Home" };
         remove.Click += (_, _) => { if (_settings.Home.Count < 2) { Say("Home needs at least one"); return; } _settings.Home.Remove(w.Id); ShowEditor(null); };
-        var card = new Border
+        var card = Rounded(new()
         {
-            Height = 122, CornerRadius = new CornerRadius(18), Background = (Brush)FindResource("CardHover"), Cursor = Cursors.SizeAll,
+            Height = 122, Background = (Brush)FindResource("CardHover"), Cursor = Cursors.SizeAll,
             Child = new Grid { Children = { new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = {
                 EditIcon(w, 44),
                 new TextBlock { Text = w.Name, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center } } }, remove } },
-        };
+        }, 18);
         double grab = 0;
         card.MouseLeftButtonDown += (_, e) => { grab = e.GetPosition(card).X; Panel.SetZIndex(card, 1); card.CaptureMouse(); Motion.Grow(card, 1.05, 260, 0.6); };
         card.MouseMove += (_, e) =>
@@ -220,6 +223,7 @@ public partial class NotchWindow
             Canvas.SetLeft(card, x);
             double middle = x + card.ActualWidth / 2;
             int from = _settings.Home.IndexOf(w.Id);
+            if (from < 0) return; // only standing in for what is switched off
             int to = Spread([.. OnBoard().Where(o => o != w)]).Count(o => o.X + o.W / 2 < middle);
             if (to == from) return;
             _settings.Home.RemoveAt(from);
@@ -237,7 +241,7 @@ public partial class NotchWindow
 
     async void RefreshWeather()
     {
-        if (_settings.Place is not { } place || !_settings.Home.Contains("weather") || _askingWeather || DateTime.Now - _weatherAt < TimeSpan.FromMinutes(30)) return;
+        if (_settings.Place is not { } place || !_settings.Has("weather") || !_settings.Home.Contains("weather") || _askingWeather || DateTime.Now - _weatherAt < TimeSpan.FromMinutes(30)) return;
         _askingWeather = true;
         try { ShowWeather(await Weather.Get(place)); _weatherAt = DateTime.Now; }
         catch (Exception ex)
@@ -258,9 +262,16 @@ public partial class NotchWindow
         if (!_open) ShowClosed();
         if (!set || f == null) return;
         SkyNow.Sky = f.Sky;
-        Degrees.Text = $"{Math.Round(f.Now)}°";
         CityName.Text = _settings.Place!.Name;
-        WeatherCard.ToolTip = $"{f.Words}. High {Math.Round(f.High)}°, low {Math.Round(f.Low)}°. Weather data by Open-Meteo.com";
+        ShowDegrees();
+    }
+
+    void ShowDegrees()
+    {
+        if (_forecast is not { } f) return;
+        Degrees.Text = Local.Degrees(f.Now);
+        WeatherCard.ToolTip = $"{f.Words}. High {Local.Degrees(f.High)}, low {Local.Degrees(f.Low)}. Weather data by Open-Meteo.com";
+        if (!_open) ShowClosed();
     }
 
     async void CityKey(object sender, KeyEventArgs e)
@@ -289,6 +300,9 @@ public partial class NotchWindow
         if (_open) Motion.Pop(WeatherFull, 0.85);
     }
 
+    /// <summary>The city was chosen in the settings.</summary>
+    void PlaceChanged() { if (_settings.Place is { } p) { SetPlace(p); RefreshWeather(); } }
+
     void CityTyped(object sender, TextChangedEventArgs e) => Show(CityHint, City.Text.Length == 0);
     void ChangeCity(object sender, MouseButtonEventArgs e) { _settings.Place = null; ShowWeather(null); City.SelectAll(); FocusBox(City, e); }
 
@@ -306,8 +320,8 @@ public partial class NotchWindow
         // The pen shows up while the mouse is there.
         Grid WithPen(UIElement face)
         {
-            var pen = new Border { Width = 30, Height = 30, CornerRadius = new(15), Background = Hex(0xFF, 0xFF, 0xFF), Margin = new(10), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0,
-                Child = new TextBlock { Text = "\uE70F", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 13, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            var pen = new Border { Width = 30, Height = 30, CornerRadius = new(15), Background = Skin.Notch["Strong"], Margin = new(10), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0,
+                Child = new TextBlock { Text = "\uE70F", FontFamily = (FontFamily)FindResource("Icons"), FontSize = 13, Foreground = Skin.Notch["OnStrong"], HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
             var all = new Grid { Background = Brushes.Transparent, Children = { face, pen } };
             all.MouseEnter += (_, _) => { Motion.Fade(pen, 1, 140); Motion.Pop(pen, 0.4); };
             all.MouseLeave += (_, _) => { Motion.Fade(pen, 0, 160); Motion.Grow(pen, 0.6, 200, 1); };
@@ -330,7 +344,7 @@ public partial class NotchWindow
         foreach (var item in items)
         {
             var picture = new Image { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(5) };
-            var tile = new Border { CornerRadius = new CornerRadius(11), Background = Skin.Brush("Raised"), Margin = new Thickness(3), Child = picture, Cursor = Cursors.Hand, ToolTip = item.Name + "\nDrag out to copy" };
+            var tile = Rounded(new() { Background = Skin.Notch["Raised"], Margin = new Thickness(3), Child = picture, Cursor = Cursors.Hand, ToolTip = item.Name + "\nDrag out to copy" }, 11);
             Task.Run(() => Shelf.Thumbnail(item.Path)).ContinueWith(t => { if (t.IsCompletedSuccessfully) Dispatcher.BeginInvoke(() => picture.Source = t.Result); });
             Motion.SetPress(tile, true);
             LetDragOut(tile, item);
@@ -340,14 +354,27 @@ public partial class NotchWindow
 
     // ---------- music ----------
 
+    Color? _songTint;
+    /// <summary>Without a cover the card gets a soft grey; the bars in the closed notch use a version of the cover's colour that can be seen well on it.</summary>
+    void GlowSong()
+    {
+        var c = _songTint ?? Color.FromRgb(0x44, 0x44, 0x4E);
+        bool pale = Skin.Notch.Pale; // white words need a dark ground, right to the corner
+        MediaGlow.Background = new LinearGradientBrush(Color.FromArgb(pale ? (byte)0xFF : (byte)0xB0, c.R, c.G, c.B), pale ? Color.FromRgb((byte)(c.R / 2 + 20), (byte)(c.G / 2 + 20), (byte)(c.B / 2 + 24)) : Color.FromArgb(0x18, c.R, c.G, c.B), 60);
+        double lift = (pale ? 150.0 : 215.0) / Math.Max(60, (int)Math.Max(c.R, Math.Max(c.G, c.B)));
+        byte Up(byte v) => (byte)Math.Min(255, v * lift);
+        MiniEq.Fill = _songTint == null ? Skin.Notch["Text"] : Hex(Up(c.R), Up(c.G), Up(c.B));
+    }
+
     internal void ShowMedia(NowPlaying? m)
     {
+        bool ended = m == null && _song != null;
         bool newSong = m != null && (_song?.Title != m.Title || _song?.Artist != m.Artist);
         _song = m;
         Show(MediaEmpty, m == null);
         Show(MediaFull, m != null);
         MiniEq.Playing = m is { Playing: true };
-        if (m == null) { Motion.Fade(MediaGlow, 0, 200); (_cover, Art.Background) = (null, null); if (!_open) ShowClosed(); return; }
+        if (m == null) { if (ended) Motion.Fade(MediaGlow, 0, 200); (_cover, Art.Background) = (null, null); if (!_open) ShowClosed(); return; }
 
         SongTitle.Text = m.Title;
         SongArtist.Text = m.Artist;
@@ -378,13 +405,9 @@ public partial class NotchWindow
                 ArtSoft.Background = Fill(soft);
                 CoverShade.Opacity = 0.55 + 0.45 * Math.Clamp((LightBelow(soft) - 0.2) / 0.4, 0, 1); // white words need more help on a bright cover
             }
-            MiniArt.Background = Fill(picture) ?? Hex(0x2A, 0x2A, 0x30);
-            // Without a cover the card gets a soft grey; the bars in the closed notch use a brighter version of the cover's colour.
-            var c = picture == null ? Color.FromRgb(0x44, 0x44, 0x4E) : m.Tint;
-            MediaGlow.Background = new LinearGradientBrush(Color.FromArgb(0xB0, c.R, c.G, c.B), Color.FromArgb(0x18, c.R, c.G, c.B), 60);
-            double lift = 215.0 / Math.Max(60, (int)Math.Max(c.R, Math.Max(c.G, c.B)));
-            byte Up(byte v) => (byte)Math.Min(255, v * lift);
-            MiniEq.Fill = picture == null ? Brushes.White : Hex(Up(c.R), Up(c.G), Up(c.B));
+            MiniArt.Background = Fill(picture) ?? Skin.Notch["Knob"];
+            _songTint = picture == null ? null : m.Tint;
+            GlowSong();
             Motion.Fade(MediaGlow, 1, 500);
             if (_open)
             {
@@ -457,6 +480,8 @@ public partial class NotchWindow
         Motion.Pop(TimerText, 0.8);
         Motion.Enter(TimerStop, 0, 10);
     }
+
+    void ChooseExtensions(object sender, RoutedEventArgs e) { Close_(); SettingsScreen.Open(_settings, Extension.Page); }
 
     void StopTimer(object sender, RoutedEventArgs e)
     {
